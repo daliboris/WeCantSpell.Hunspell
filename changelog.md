@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 - Suggestions rejected by the dictionary are removed for words with mixed case too ([hunspell #712](https://github.com/hunspell/hunspell/issues/712))
 - Each part of a suggestion containing a space is checked ([hunspell #175](https://github.com/hunspell/hunspell/issues/175))
 - A word is not suggested as its own correction by `MAP` or by a swap of non-adjacent letters ([hunspell #1058](https://github.com/hunspell/hunspell/issues/1058))
+- `FlagValue.IsNotWildcard` is false for `?` too, and all the special characters of a `PHONE` rule end its literal part
 - Port is synced to hunspell `deb97e0` (2026-12-18), the changes below come from there
 - Checking
   - Numbers written in Arabic-Indic and Persian digits are accepted ([hunspell #353](https://github.com/hunspell/hunspell/issues/353))
