@@ -453,6 +453,10 @@ public partial class WordList
             var cMax = len - cMin + 1;
             var scpd = 0;
 
+            // with SIMPLIFIEDTRIPLE a second part that starts at a doubled letter is one letter longer
+            // than the surface shows, so the split can go one letter past cMax
+            var cMaxTriple = Affix.SimplifiedTriple ? cMax + 1 : cMax;
+
             var oldWordNum = wordNum;
             var oldNumSyllable = numSyllable;
             var oldIndex = 0;
@@ -466,8 +470,13 @@ public partial class WordList
 
             var st = new SimulatedCString(word);
 
-            for (var i = cMin; i < cMax; i++)
+            for (var i = cMin; i < cMaxTriple; i++)
             {
+                if (i >= cMax && !(i > 2 && i <= word.Length && word[i - 1] == word[i - 2]))
+                {
+                    break;
+                }
+
                 words = oldWords;
                 var onlyCpdRule = words is not null;
 
@@ -857,6 +866,14 @@ public partial class WordList
                                     else if (i > 2 && i <= word.Length && word[i - 1] == word[i - 2])
                                     {
                                         simplifiedTripple = true;
+
+                                        // past cMax the surface split is too short, so only the form with the letter
+                                        // put back is tried
+                                        if (i >= cMax)
+                                        {
+                                            checkedSimplifiedTriple = true;
+                                            i--;
+                                        }
                                     }
                                 }
 
