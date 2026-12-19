@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
   - Numbers written in Arabic-Indic and Persian digits are accepted ([hunspell #353](https://github.com/hunspell/hunspell/issues/353))
   - A capitalized word with another inner capital is accepted at the start of a sentence, such as `ULinda` for `uLinda` ([hunspell #106](https://github.com/hunspell/hunspell/issues/106))
   - `FORCEUCASE` accepts a compound word with any original capital, not only with a capitalized first letter
+  - A `CIRCUMFIX` prefix is refused without its suffix ([hunspell #1060](https://github.com/hunspell/hunspell/issues/1060))
   - A valid affixed form is found behind a stem that is only for upper case words ([hunspell #1045](https://github.com/hunspell/hunspell/issues/1045))
   - `ICONV` and `OCONV` try a shorter pattern when the longest one has nothing to apply ([hunspell #1126](https://github.com/hunspell/hunspell/issues/1126))
 

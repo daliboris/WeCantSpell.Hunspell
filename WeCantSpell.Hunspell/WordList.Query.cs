@@ -2077,6 +2077,8 @@ public partial class WordList
                     if (
                         !affix.ContainsContClass(Affix.NeedAffix) // forbid single prefixes with needaffix flag
                         &&
+                        !affix.ContainsContClass(Affix.Circumfix) // a circumfix prefix needs a matching circumfix suffix, so it cannot stand on its own
+                        &&
                         TryLookupDetails(tmpword, out var tmpwordString, out var details)
                     )
                     {
