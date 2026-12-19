@@ -89,6 +89,11 @@ public partial class WordList
             {
                 scw = word;
             }
+            else if (scw.Length >= Options.MaxWordLen)
+            {
+                // the input conversion can grow the word, so it is held to the same maximum length as the raw word
+                goto fail;
+            }
 
             scw = _query.CleanWord2(scw, out var capType, out var abbv);
 
@@ -139,6 +144,12 @@ public partial class WordList
             int abbv;
             if (Affix.InputConversions.TryConvert(word, out var scw))
             {
+                if (scw.Length >= Options.MaxWordLen)
+                {
+                    // the input conversion can grow the word, so it is held to the same maximum length as the raw word
+                    goto fail;
+                }
+
                 scw = _query.CleanWord2(scw, out capType, out abbv);
             }
             else
@@ -470,6 +481,11 @@ public partial class WordList
                                 ? scw.AsSpan(0, prevPos).ConcatString(j)
                                 : StringEx.ConcatString(scw.AsSpan(0, prevPos), j, '-', scw.AsSpan(dashPos + 1));
 
+                            if (wspace.Length >= Options.MaxWordLen)
+                            {
+                                continue;
+                            }
+
                             var info = SpellCheckResultType.None;
                             if (Affix.ForbiddenWord.HasValue)
                             {
@@ -680,6 +696,12 @@ public partial class WordList
         /// <returns>True when there may be a good suggestion.</returns>
         internal bool Suggest(List<string> slst, string word, ref bool onlyCompoundSug)
         {
+            // the word can be longer here than it was when the caller checked it, for example after a case change
+            if (word.Length >= Options.MaxWordLen)
+            {
+                return false;
+            }
+
             var noCompoundTwoWords = false; // no second or third loops, see below
             var nSugOrig = slst.Count;
             var oldSug = 0;

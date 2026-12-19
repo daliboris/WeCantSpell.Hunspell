@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿using System;
+using System.IO;
 using System.Text;
 
 using Shouldly;
@@ -44,6 +45,21 @@ public partial class WordListTests
 
             wordList.Check("KHz", TestCancellation).ShouldBeFalse();
             wordList.Suggest("KHz", TestCancellation).ShouldBe(["kHz"]);
+        }
+
+        [Fact]
+        public void input_conversion_can_not_exceed_the_length_limit()
+        {
+            var replacement = new string('b', 60);
+            var wordList = CreateFromText(
+                $"SET UTF-8\nTRY b\nICONV 1\nICONV a {replacement}\n",
+                $"2\n{replacement}\n{replacement}{replacement}\n");
+
+            wordList.Check("a", TestCancellation).ShouldBeTrue();
+            wordList.Check("aa", TestCancellation).ShouldBeFalse();
+            wordList.Check("aa".AsSpan(), TestCancellation).ShouldBeFalse();
+            wordList.Suggest("aa", TestCancellation).ShouldBeEmpty();
+            wordList.Suggest("aa".AsSpan(), TestCancellation).ShouldBeEmpty();
         }
 
         private static WordList CreateFromText(string affixText, string dictionaryText)

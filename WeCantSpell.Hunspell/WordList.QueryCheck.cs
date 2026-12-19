@@ -67,6 +67,11 @@ public partial class WordList
             {
                 scw = word;
             }
+            else if (scw.Length >= Options.MaxWordLen)
+            {
+                // the input conversion can grow the word, so it is held to the same maximum length as the raw word
+                return SpellCheckResult.DefaultWrong;
+            }
 
             scw = _query.CleanWord2(scw, out var capType, out var abbv);
 
@@ -114,6 +119,12 @@ public partial class WordList
             int abbv;
             if (Affix.InputConversions.TryConvert(word, out var scw))
             {
+                if (scw.Length >= Options.MaxWordLen)
+                {
+                    // the input conversion can grow the word, so it is held to the same maximum length as the raw word
+                    return SpellCheckResult.DefaultWrong;
+                }
+
                 scw = _query.CleanWord2(scw, out capType, out abbv);
             }
             else
