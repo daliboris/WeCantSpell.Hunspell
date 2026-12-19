@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - A word is not suggested as its own correction by `MAP` or by a swap of non-adjacent letters ([hunspell #1058](https://github.com/hunspell/hunspell/issues/1058))
 - Checking
   - Numbers written in Arabic-Indic and Persian digits are accepted ([hunspell #353](https://github.com/hunspell/hunspell/issues/353))
+  - `ICONV` and `OCONV` try a shorter pattern when the longest one has nothing to apply ([hunspell #1126](https://github.com/hunspell/hunspell/issues/1126))
 
 ## 7.0.1 - 2025-11
 
