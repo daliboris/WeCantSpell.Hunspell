@@ -10,6 +10,11 @@ internal struct CandidateStack
 {
     internal const int MaxCandidateStackDepth = 2048;
 
+    /// <summary>
+    /// The maximum number of nested checks of the parts of a word that is split at its break points.
+    /// </summary>
+    internal const int MaxBreakDepth = 10;
+
     public static void Push(ref CandidateStack stack, string value)
     {
         if (stack._s0 is null)
@@ -48,6 +53,8 @@ internal struct CandidateStack
     /// apply a fairly arbitrary depth limit
     /// </remarks>
     public readonly bool ExceedsArbitraryDepthLimit => Count > MaxCandidateStackDepth;
+
+    public readonly bool ExceedsBreakDepthLimit => Count >= MaxBreakDepth;
 
     public readonly int Count => _s0 is null
         ? 0

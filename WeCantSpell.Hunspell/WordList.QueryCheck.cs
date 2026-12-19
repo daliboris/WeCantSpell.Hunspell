@@ -21,6 +21,11 @@ public partial class WordList
 
         private Query _query;
 
+        /// <summary>
+        /// Limits the time spent on the parts of a word that is split at its break points.
+        /// </summary>
+        private ExpirationTimer? _nestedTimer;
+
         public readonly WordList WordList => _query.WordList;
 
         public readonly AffixConfig Affix => _query.Affix;
@@ -35,7 +40,13 @@ public partial class WordList
 
         public bool Check(ReadOnlySpan<char> word) => CheckDetails(word).Correct;
 
-        private readonly bool CheckNested(ReadOnlySpan<char> word) => new QueryCheck(_query).Check(word);
+        private bool CheckNested(ReadOnlySpan<char> word)
+        {
+            var timer = _nestedTimer ??= new ExpirationTimer(Options.TimeLimitCheckGlobal);
+
+            return !timer.QueryForExpiration()
+                && new QueryCheck(_query) { _nestedTimer = timer }.Check(word);
+        }
 
         public SpellCheckResult CheckDetails(string word)
         {
@@ -57,7 +68,7 @@ public partial class WordList
             }
 
             // something very broken if spell ends up calling itself with the same word
-            if (_query._spellCandidateStack.Contains(word))
+            if (_query._spellCandidateStack.ExceedsBreakDepthLimit || _query._spellCandidateStack.Contains(word))
             {
                 return SpellCheckResult.DefaultWrong;
             }
@@ -109,7 +120,7 @@ public partial class WordList
             }
 
             // something very broken if spell ends up calling itself with the same word
-            if (_query._spellCandidateStack.Contains(word))
+            if (_query._spellCandidateStack.ExceedsBreakDepthLimit || _query._spellCandidateStack.Contains(word))
             {
                 return SpellCheckResult.DefaultWrong;
             }
@@ -228,10 +239,10 @@ public partial class WordList
                 : SpellCheckResult.Fail(root, resultType);
         }
 
-        private readonly SpellCheckResult CheckDetailsInternalBreakPoints(string scw, string? root, SpellCheckResultType resultType)
+        private SpellCheckResult CheckDetailsInternalBreakPoints(string scw, string? root, SpellCheckResultType resultType)
         {
             // calculate break points for recursion limit
-            if (Affix.BreakPoints.FindRecursionLimit(scw) >= 10)
+            if (Affix.BreakPoints.FindRecursionLimit(scw) >= CandidateStack.MaxBreakDepth)
             {
                 return SpellCheckResult.Fail(root, resultType);
             }
@@ -286,7 +297,7 @@ public partial class WordList
             return SpellCheckResult.Fail(root, resultType);
         }
 
-        private readonly bool CheckDetailsInternalBreakPoints_BoundaryCheck(string scw, string breakEntry)
+        private bool CheckDetailsInternalBreakPoints_BoundaryCheck(string scw, string breakEntry)
         {
             if (breakEntry.Length > 1 && breakEntry.Length <= scw.Length)
             {
@@ -313,7 +324,7 @@ public partial class WordList
             return false;
         }
 
-        private readonly bool CheckDetailsInternalBreakPoints_OtherPatternCheck(string scw, string breakEntry, int found)
+        private bool CheckDetailsInternalBreakPoints_OtherPatternCheck(string scw, string breakEntry, int found)
         {
             if (CheckNested(scw.AsSpan(found + breakEntry.Length)))
             {

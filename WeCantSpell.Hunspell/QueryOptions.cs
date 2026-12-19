@@ -92,6 +92,14 @@ public sealed class QueryOptions
     public TimeSpan TimeLimitCompoundCheck { get; set; } = TimeSpan.FromMilliseconds(1000 / 20);
 
     /// <summary>
+    /// The time limit for checking the parts of a word that is split at its break points.
+    /// </summary>
+    /// <remarks>
+    /// The default value is sourced from the TIMELIMIT_GLOBAL variable in origin.
+    /// </remarks>
+    public TimeSpan TimeLimitCheckGlobal { get; set; } = TimeSpan.FromMilliseconds(1000 / 4);
+
+    /// <summary>
     /// A somewhat overall time limit for the suggestion algorithm.
     /// </summary>
     /// <remarks>
