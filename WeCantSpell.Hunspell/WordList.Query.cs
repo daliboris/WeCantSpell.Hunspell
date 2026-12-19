@@ -507,11 +507,11 @@ public partial class WordList
                             oldIndex = i;
                             i += scpdPatternEntry.Pattern.Length;
                             oldLen = len;
-                            len += scpdPatternEntry.Pattern.Length + scpdPatternEntry.Pattern2.Length + scpdPatternEntry.Pattern3.Length;
+                            len += scpdPatternEntry.Pattern.Length + scpdPatternEntry.Pattern2.Length - scpdPatternEntry.Pattern3.Length;
 
-                            st.WriteChars(scpdPatternEntry.Pattern, oldIndex);
-                            st.WriteChars(scpdPatternEntry.Pattern2, i);
-                            st.WriteChars(word.Slice(oldIndex + scpdPatternEntry.Pattern3.Length), i + scpdPatternEntry.Pattern2.Length);
+                            st.ReplaceFrom(oldIndex, scpdPatternEntry.Pattern);
+                            st.ReplaceFrom(i, scpdPatternEntry.Pattern2);
+                            st.ReplaceFrom(i + scpdPatternEntry.Pattern2.Length, word.Slice(oldIndex + scpdPatternEntry.Pattern3.Length));
 
                             oldCMin = cMin;
                             oldCMax = cMax;
@@ -522,7 +522,7 @@ public partial class WordList
                             scpdPatternEntryCondition2 = scpdPatternEntry.Condition2;
                         }
 
-                        if (st.BufferLength < i)
+                        if (st.BufferLength <= i)
                         {
                             // abandon early on dubious pattern replacement outcome
                             goto resultNull;
@@ -563,11 +563,12 @@ public partial class WordList
 
                                             if (scpd > 0)
                                             {
-                                                // under these conditions we loop again, but the assumption above
-                                                // appears to be that cmin and cmax are the original values they
-                                                // had in the outside loop
+                                                // undo this pattern's rewrite and move to the next pattern, as the end of the loop does
+                                                i = oldIndex;
+                                                len = oldLen;
                                                 cMin = oldCMin;
                                                 cMax = oldCMax;
+                                                scpd++;
                                             }
                                         }
 
@@ -1041,8 +1042,8 @@ public partial class WordList
 
                         if (oldIndex != 0)
                         {
+                            // NOTE: oldIndex is kept so the text is restored after the loop
                             i = oldIndex;
-                            oldIndex = 0;
                             len = oldLen;
                             cMin = oldCMin;
                             cMax = oldCMax;
@@ -2021,14 +2022,19 @@ public partial class WordList
                 }
 
                 // check first part
-                if (word.Length > i && word.Slice(i).StartsWith(rv.Word.AsSpan()))
+                if (word.Length > i && i + rv.Word.Length <= st.BufferLength && word.Slice(i).StartsWith(rv.Word.AsSpan()))
                 {
                     var exchangeIndex = rv.Word.Length + i;
-                    var characterBackup = st.ExchangeWithNull(exchangeIndex);
+                    var needsTerminator = exchangeIndex < st.BufferLength;
+                    var characterBackup = needsTerminator ? st.ExchangeWithNull(exchangeIndex) : '\0';
 
                     if (CompoundReplacementOrWordPairCheck(st.TerminatedSpan))
                     {
-                        st[exchangeIndex] = characterBackup;
+                        if (needsTerminator)
+                        {
+                            st[exchangeIndex] = characterBackup;
+                        }
+
                         return CompoundCheckOutcomes.ContinueNextIteration;
                     }
 
@@ -2037,7 +2043,10 @@ public partial class WordList
                         return CompoundCheckOutcomes.Fail;
                     }
 
-                    st[exchangeIndex] = characterBackup;
+                    if (needsTerminator)
+                    {
+                        st[exchangeIndex] = characterBackup;
+                    }
                 }
             }
 

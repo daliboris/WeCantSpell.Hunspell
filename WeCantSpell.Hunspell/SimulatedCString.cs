@@ -135,22 +135,24 @@ internal struct SimulatedCString
         }
     }
 
-    public void Assign(ReadOnlySpan<char> text)
+    /// <summary>
+    /// Replaces everything from the <paramref name="startIndex"/> to the end of the buffer, changing its length.
+    /// </summary>
+    public void ReplaceFrom(int startIndex, ReadOnlySpan<char> text)
     {
 #if DEBUG
-        ExceptionEx.ThrowIfArgumentGreaterThan(text.Length, _bufferLength, nameof(text));
+        ExceptionEx.ThrowIfArgumentLessThan(startIndex, 0, nameof(startIndex));
+        ExceptionEx.ThrowIfArgumentGreaterThan(startIndex, _bufferLength, nameof(startIndex));
 #endif
 
-        var buffer = _rawBuffer.AsSpan(0, _bufferLength);
-        text.CopyTo(buffer);
+        EnsureBufferCapacity(startIndex + text.Length);
 
-        if (text.Length < buffer.Length)
-        {
-            buffer.Slice(text.Length).Clear();
-        }
-
+        text.CopyTo(_rawBuffer.AsSpan(startIndex));
+        _bufferLength = startIndex + text.Length;
         _terminatedLength = -1;
     }
+
+    public void Assign(ReadOnlySpan<char> text) => ReplaceFrom(0, text);
 
     public void RemoveRange(int startIndex, int count)
     {
