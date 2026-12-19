@@ -257,8 +257,6 @@ public class HunspellTests
         /// <remarks>
         /// The expected values are from the upstream opentaal_keepcase.sug, as changed by the fixes of
         /// https://github.com/hunspell/hunspell/issues/712 and https://github.com/hunspell/hunspell/issues/175 .
-        /// The file in the hunspell-origin submodule is older than those fixes. When the submodule advances past them,
-        /// this can be replaced by removing the exclusion from <see cref="TestTheories.SuggestionData"/>.
         /// </remarks>
         [Theory]
         [InlineData("TV-word", new[] { "tv-word", "Word" })]
@@ -308,6 +306,11 @@ public class HunspellTests
                     TimeLimitCompoundCheck = TimeSpan.FromSeconds(20),
                     TimeLimitSuggestGlobal = TimeSpan.FromSeconds(20)
                 };
+            }
+            else if (dictionaryFilePath.EndsWith("timelimit.dic"))
+            {
+                // These expect that the default time limits stop the search before it finds anything
+                options = new();
             }
             else
             {

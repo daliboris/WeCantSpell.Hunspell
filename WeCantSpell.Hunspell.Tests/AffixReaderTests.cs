@@ -1741,6 +1741,10 @@ public class AffixReaderTests
             {
                 actual.Warnings.ShouldNotBeEmpty(customMessage: "this file has some strange morph lines at the bottom, maybe a bug?");
             }
+            else if (fileName is "gh1044.aff" or "ofz5627151457255424.aff")
+            {
+                actual.Warnings.ShouldNotBeEmpty(customMessage: "these files were found by fuzzing and are malformed on purpose");
+            }
             else if (fileName is "1748408-2.aff" or "1748408-4.aff")
             {
                 actual.Warnings.ShouldNotBeEmpty();

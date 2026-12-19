@@ -1,6 +1,7 @@
 ﻿using System;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 
 using Shouldly;
 
@@ -45,6 +46,14 @@ public partial class WordListTests
 
             wordList.Check("KHz", TestCancellation).ShouldBeFalse();
             wordList.Suggest("KHz", TestCancellation).ShouldBe(["kHz"]);
+        }
+
+        [Fact]
+        public async Task does_not_split_again_a_part_whose_input_conversion_adds_a_dash()
+        {
+            var wordList = await WordList.CreateFromFilesAsync("files/iconvdash.dic", TestCancellation);
+
+            wordList.Suggest("aaaaaa", TestCancellation).ShouldBeEmpty();
         }
 
         [Fact]
