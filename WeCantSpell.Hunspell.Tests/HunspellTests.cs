@@ -130,6 +130,19 @@ public class HunspellTests
             checkResult.ShouldBeFalse();
         }
 
+        [Theory]
+        [InlineData("fooBaz", true)]
+        [InlineData("FooBaz", true)]
+        [InlineData("foobaz", false)]
+        public void force_uppercase_accepts_any_original_capital(string word, bool expected)
+        {
+            using var affixStream = new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes("SET UTF-8\nFORCEUCASE A\nCOMPOUNDFLAG C\n"));
+            using var dictionaryStream = new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes("2\nfoo/C\nBaz/CA\nbaz/CA\n"));
+            var wordList = WordList.CreateFromStreams(dictionaryStream, affixStream);
+
+            wordList.Check(word, TestCancellation).ShouldBe(expected);
+        }
+
         /// <remarks>
         /// Removed from tests in origin but I wanted to keep it around:
         /// https://github.com/hunspell/hunspell/commit/8d2f85556e7d6712277547cdeea0e424e80527c4 .

@@ -144,11 +144,11 @@ public partial class WordList
 
             switch (capType)
             {
+                case CapitalizationType.Huh:
                 case CapitalizationType.HuhInit:
                     resultType |= SpellCheckResultType.OrigCap;
-                    goto case CapitalizationType.Huh;
+                    goto case CapitalizationType.None;
 
-                case CapitalizationType.Huh:
                 case CapitalizationType.None:
                     rv = _query.CheckWord(scw, ref resultType, out root);
 
