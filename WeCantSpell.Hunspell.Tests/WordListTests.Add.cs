@@ -162,5 +162,55 @@ public partial class WordListTests
 
             wordList.Check("abc", TestCancellation).ShouldBeTrue();
         }
+
+        /// <remarks>
+        /// See https://github.com/hunspell/hunspell/issues/616 .
+        /// </remarks>
+        [Theory]
+        [InlineData("foo\u2019bar", "foo'bar")]
+        [InlineData("foo'bar", "foo'bar")]
+        [InlineData("plain", "plain")]
+        [InlineData("xfoo", "yfoo")] // x -> y -> z must be applied only once
+        public async Task added_and_removed_words_undergo_input_conversion_once(string word, string root)
+        {
+            var wordList = await WordList.CreateFromFilesAsync("files/gh616.dic", TestCancellation);
+            wordList.Check(word, TestCancellation).ShouldBeFalse();
+
+            wordList.Add(word).ShouldBeTrue();
+
+            wordList.ContainsEntriesForRootWord(root).ShouldBeTrue();
+            wordList.Check(word, TestCancellation).ShouldBeTrue();
+
+            wordList.Remove(word).ShouldBe(1);
+
+            wordList.Check(word, TestCancellation).ShouldBeFalse();
+
+            wordList.Add(word).ShouldBeTrue();
+
+            wordList.Check(word, TestCancellation).ShouldBeTrue();
+        }
+
+        /// <remarks>
+        /// See https://github.com/hunspell/hunspell/issues/1174 .
+        /// </remarks>
+        [Fact]
+        public async Task all_caps_form_follows_added_and_removed_word_with_inner_capital()
+        {
+            var wordList = await WordList.CreateFromFilesAsync("files/gh1174.dic", TestCancellation);
+
+            for (var i = 0; i < 2; i++)
+            {
+                wordList.Add("fooBar").ShouldBeTrue();
+
+                wordList.Check("fooBar", TestCancellation).ShouldBeTrue();
+                wordList.Check("FOOBAR", TestCancellation).ShouldBeTrue();
+                wordList.Check("Foobar", TestCancellation).ShouldBeFalse();
+
+                wordList.Remove("fooBar").ShouldBe(1);
+
+                wordList.Check("fooBar", TestCancellation).ShouldBeFalse();
+                wordList.Check("FOOBAR", TestCancellation).ShouldBeFalse();
+            }
+        }
     }
 }

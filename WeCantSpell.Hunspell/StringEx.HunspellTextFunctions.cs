@@ -79,6 +79,8 @@ internal static partial class StringEx
             switch (c)
             {
                 case >= '0' and <= '9':
+                case >= '\u0660' and <= '\u0669': // Arabic-Indic digits
+                case >= '\u06F0' and <= '\u06F9': // Extended Arabic-Indic (Persian) digits
                     isNum = true;
                     break;
 
@@ -102,6 +104,8 @@ internal static partial class StringEx
             switch (c)
             {
                 case >= '0' and <= '9':
+                case >= '\u0660' and <= '\u0669': // Arabic-Indic digits
+                case >= '\u06F0' and <= '\u06F9': // Extended Arabic-Indic (Persian) digits
                     isNum = true;
                     break;
 

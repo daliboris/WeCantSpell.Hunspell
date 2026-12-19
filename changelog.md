@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Suggestions rejected by the dictionary are removed for words with mixed case too ([hunspell #712](https://github.com/hunspell/hunspell/issues/712))
+- Each part of a suggestion containing a space is checked ([hunspell #175](https://github.com/hunspell/hunspell/issues/175))
+- A word is not suggested as its own correction by `MAP` or by a swap of non-adjacent letters ([hunspell #1058](https://github.com/hunspell/hunspell/issues/1058))
+- `FlagValue.IsNotWildcard` is false for `?` too, and all the special characters of a `PHONE` rule end its literal part
+- Port is synced to hunspell `deb97e0` (2026-12-18), the changes below come from there
+- Checking
+  - Numbers written in Arabic-Indic and Persian digits are accepted ([hunspell #353](https://github.com/hunspell/hunspell/issues/353))
+  - A capitalized word with another inner capital is accepted at the start of a sentence, such as `ULinda` for `uLinda` ([hunspell #106](https://github.com/hunspell/hunspell/issues/106))
+  - `FORCEUCASE` accepts a compound word with any original capital, not only with a capitalized first letter
+  - A `CIRCUMFIX` prefix is refused without its suffix ([hunspell #1060](https://github.com/hunspell/hunspell/issues/1060))
+  - A valid affixed form is found behind a stem that is only for upper case words ([hunspell #1045](https://github.com/hunspell/hunspell/issues/1045))
+  - `ICONV` and `OCONV` try a shorter pattern when the longest one has nothing to apply ([hunspell #1126](https://github.com/hunspell/hunspell/issues/1126))
+  - `CHECKCOMPOUNDPATTERN` flags are found on the affixes of compound parts too ([hunspell #1143](https://github.com/hunspell/hunspell/issues/1143))
+  - The replacements of `CHECKCOMPOUNDPATTERN` no longer damage the following splits of a compound word
+  - `SIMPLIFIEDTRIPLE` applies to a short last part of a compound word too ([hunspell #151](https://github.com/hunspell/hunspell/issues/151))
+- Suggestions
+  - A suggestion converted by `OCONV` or capitalized back to the given word is removed or kept in its correct case ([hunspell #1002](https://github.com/hunspell/hunspell/issues/1002)), [tdf#125600](https://bugs.documentfoundation.org/show_bug.cgi?id=125600)
+  - `TimeLimitCompoundSuggest` limits all the iterations together, so slow dictionaries get suggestions sooner but there may be fewer of them
+- Limits
+  - Adds `QueryOptions.TimeLimitCheckGlobal` to limit the checking of words that are split at break points
+  - `MaxWordLen` applies to words after `ICONV` too
+  - The size stated in a `.dic` file no longer allocates too much memory ([hunspell #1116](https://github.com/hunspell/hunspell/issues/1116))
+- `WordList.Add` and `WordList.Remove`
+  - `ICONV` is applied to the word ([hunspell #616](https://github.com/hunspell/hunspell/issues/616))
+  - The upper case form of a word with inner capitals is added and removed with it ([hunspell #1174](https://github.com/hunspell/hunspell/issues/1174))
+
 ## 7.0.1 - 2025-11
 
 - Fix for suggest capitalization after early exit

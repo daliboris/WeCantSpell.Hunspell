@@ -76,7 +76,7 @@ public sealed class QueryOptions
     public TimeSpan TimeLimitSuggestStep { get; set; } = TimeSpan.FromMilliseconds(1000 / 20);
 
     /// <summary>
-    /// The time limit for each compound suggestion iteration.
+    /// The time limit for generating the suggestions of one form of a word, including its compound suggestion iterations.
     /// </summary>
     /// <remarks>
     /// The default value is sourced from the TIMELIMIT_SUGGESTION variable in origin.
@@ -90,6 +90,14 @@ public sealed class QueryOptions
     /// The default value is sourced from the TIMELIMIT variable in origin.
     /// </remarks>
     public TimeSpan TimeLimitCompoundCheck { get; set; } = TimeSpan.FromMilliseconds(1000 / 20);
+
+    /// <summary>
+    /// The time limit for checking the parts of a word that is split at its break points.
+    /// </summary>
+    /// <remarks>
+    /// The default value is sourced from the TIMELIMIT_GLOBAL variable in origin.
+    /// </remarks>
+    public TimeSpan TimeLimitCheckGlobal { get; set; } = TimeSpan.FromMilliseconds(1000 / 4);
 
     /// <summary>
     /// A somewhat overall time limit for the suggestion algorithm.

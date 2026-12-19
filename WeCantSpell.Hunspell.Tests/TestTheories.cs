@@ -77,7 +77,8 @@ public static class TestTheories
 
     public class DicFilePathsData : TheoryData<string>
     {
-        public DicFilePathsData() : base(GetTestFilePathsByPattern("*.dic"))
+        // NOTE: gh-hunzip-overflow only has a compressed affix file, as it is data for hunzip
+        public DicFilePathsData() : base(Array.FindAll(GetTestFilePathsByPattern("*.dic"), static n => Path.GetFileName(n) != "gh-hunzip-overflow.dic"))
         {
         }
     }
@@ -94,6 +95,10 @@ public static class TestTheories
                 g.words
                     // NOTE: These tests are bypassed because capitalization only works when the language is turkish and the UTF8 dic has no language applied
                     .Where(w => (g.dictionaryFilePath.EndsWith("base_utf.dic") && w.Contains('İ')) is false)
+#if NETFRAMEWORK
+                    // NOTE: .NET Framework has no case mapping for the capital sharp s
+                    .Where(static w => w.Contains('ẞ') is false)
+#endif
                     .Select(w => new TheoryDataRow<string, string>(g.dictionaryFilePath, w)));
 
             async Task<(string dictionaryFilePath, List<string> words)> produceRowGroup(string wordListFilePath)

@@ -21,6 +21,11 @@ public partial class WordList
 
         private Query _query;
 
+        /// <summary>
+        /// Limits the time spent on the parts of a word that is split at its break points.
+        /// </summary>
+        private ExpirationTimer? _nestedTimer;
+
         public readonly WordList WordList => _query.WordList;
 
         public readonly AffixConfig Affix => _query.Affix;
@@ -35,7 +40,13 @@ public partial class WordList
 
         public bool Check(ReadOnlySpan<char> word) => CheckDetails(word).Correct;
 
-        private readonly bool CheckNested(ReadOnlySpan<char> word) => new QueryCheck(_query).Check(word);
+        private bool CheckNested(ReadOnlySpan<char> word)
+        {
+            var timer = _nestedTimer ??= new ExpirationTimer(Options.TimeLimitCheckGlobal);
+
+            return !timer.QueryForExpiration()
+                && new QueryCheck(_query) { _nestedTimer = timer }.Check(word);
+        }
 
         public SpellCheckResult CheckDetails(string word)
         {
@@ -57,7 +68,7 @@ public partial class WordList
             }
 
             // something very broken if spell ends up calling itself with the same word
-            if (_query._spellCandidateStack.Contains(word))
+            if (_query._spellCandidateStack.ExceedsBreakDepthLimit || _query._spellCandidateStack.Contains(word))
             {
                 return SpellCheckResult.DefaultWrong;
             }
@@ -66,6 +77,11 @@ public partial class WordList
             if (!Affix.InputConversions.TryConvert(word, out var scw))
             {
                 scw = word;
+            }
+            else if (scw.Length >= Options.MaxWordLen)
+            {
+                // the input conversion can grow the word, so it is held to the same maximum length as the raw word
+                return SpellCheckResult.DefaultWrong;
             }
 
             scw = _query.CleanWord2(scw, out var capType, out var abbv);
@@ -104,7 +120,7 @@ public partial class WordList
             }
 
             // something very broken if spell ends up calling itself with the same word
-            if (_query._spellCandidateStack.Contains(word))
+            if (_query._spellCandidateStack.ExceedsBreakDepthLimit || _query._spellCandidateStack.Contains(word))
             {
                 return SpellCheckResult.DefaultWrong;
             }
@@ -114,6 +130,12 @@ public partial class WordList
             int abbv;
             if (Affix.InputConversions.TryConvert(word, out var scw))
             {
+                if (scw.Length >= Options.MaxWordLen)
+                {
+                    // the input conversion can grow the word, so it is held to the same maximum length as the raw word
+                    return SpellCheckResult.DefaultWrong;
+                }
+
                 scw = _query.CleanWord2(scw, out capType, out abbv);
             }
             else
@@ -144,24 +166,33 @@ public partial class WordList
 
             switch (capType)
             {
+                case CapitalizationType.Huh:
                 case CapitalizationType.HuhInit:
                     resultType |= SpellCheckResultType.OrigCap;
-                    goto case CapitalizationType.Huh;
+                    goto case CapitalizationType.None;
 
-                case CapitalizationType.Huh:
                 case CapitalizationType.None:
                     rv = _query.CheckWord(scw, ref resultType, out root);
 
+                    if (rv is null && abbv)
+                    {
+                        rv = _query.CheckWord(scw + ".", ref resultType, out root);
+                    }
+
+                    if (rv is null && capType == CapitalizationType.HuhInit)
+                    {
+                        // A stem with an inner capital, capitalised at the start of a sentence
+                        // (uLinda written ULinda), is found by lowering only the first letter.
+                        rv = _query.CheckWord(StringEx.MakeInitSmall(scw, TextInfo), ref resultType, out root);
+                        if (rv is not null && IsKeepCase(rv))
+                        {
+                            rv = null;
+                        }
+                    }
+
                     if (rv is null)
                     {
-                        if (abbv)
-                        {
-                            rv = _query.CheckWord(scw + ".", ref resultType, out root);
-                        }
-                        else
-                        {
-                            goto handleRvNull;
-                        }
+                        goto handleRvNull;
                     }
 
                     break;
@@ -208,10 +239,10 @@ public partial class WordList
                 : SpellCheckResult.Fail(root, resultType);
         }
 
-        private readonly SpellCheckResult CheckDetailsInternalBreakPoints(string scw, string? root, SpellCheckResultType resultType)
+        private SpellCheckResult CheckDetailsInternalBreakPoints(string scw, string? root, SpellCheckResultType resultType)
         {
             // calculate break points for recursion limit
-            if (Affix.BreakPoints.FindRecursionLimit(scw) >= 10)
+            if (Affix.BreakPoints.FindRecursionLimit(scw) >= CandidateStack.MaxBreakDepth)
             {
                 return SpellCheckResult.Fail(root, resultType);
             }
@@ -266,7 +297,7 @@ public partial class WordList
             return SpellCheckResult.Fail(root, resultType);
         }
 
-        private readonly bool CheckDetailsInternalBreakPoints_BoundaryCheck(string scw, string breakEntry)
+        private bool CheckDetailsInternalBreakPoints_BoundaryCheck(string scw, string breakEntry)
         {
             if (breakEntry.Length > 1 && breakEntry.Length <= scw.Length)
             {
@@ -293,7 +324,7 @@ public partial class WordList
             return false;
         }
 
-        private readonly bool CheckDetailsInternalBreakPoints_OtherPatternCheck(string scw, string breakEntry, int found)
+        private bool CheckDetailsInternalBreakPoints_OtherPatternCheck(string scw, string breakEntry, int found)
         {
             if (CheckNested(scw.AsSpan(found + breakEntry.Length)))
             {

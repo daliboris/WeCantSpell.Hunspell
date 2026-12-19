@@ -200,7 +200,15 @@ public partial class WordList
                 // check with affixes
 
                 // try stripping off affixes
-                he = AffixCheck(word, default, CompoundOptions.Not);
+                // For an initial-capital query, skip an all-uppercase-only stem and keep looking,
+                // so a valid mixed-case match behind it is found.
+                he = AffixCheck(
+                    word,
+                    default,
+                    CompoundOptions.Not,
+                    info.HasFlagEx(SpellCheckResultType.InitCap) ? SpecialFlags.OnlyUpcaseFlag : default,
+                    out _,
+                    out _);
 
                 // check compound restriction and onlyupcase
                 if (
@@ -430,12 +438,6 @@ public partial class WordList
 
         public WordEntry? CompoundCheck(ReadOnlySpan<char> word, int wordNum, int numSyllable, int maxwordnum, IncrementalWordList? words, IncrementalWordList rwords, bool huMovRule, bool isSug, SpellCheckResultType info, ref OperationTimedLimiter opLimiter)
         {
-            if (wordNum != 0)
-            {
-                // Reduce the number of clock checks by querying for cancellation once per method invocation
-                opLimiter.QueryForCancellation();
-            }
-
             WordEntry? rv;
             var oldWords = words;
             var len = word.Length;
@@ -444,6 +446,10 @@ public partial class WordList
             var cMin = Affix.CompoundMin;
             var cMax = len - cMin + 1;
             var scpd = 0;
+
+            // with SIMPLIFIEDTRIPLE a second part that starts at a doubled letter is one letter longer
+            // than the surface shows, so the split can go one letter past cMax
+            var cMaxTriple = Affix.SimplifiedTriple ? cMax + 1 : cMax;
 
             var oldWordNum = wordNum;
             var oldNumSyllable = numSyllable;
@@ -458,8 +464,13 @@ public partial class WordList
 
             var st = new SimulatedCString(word);
 
-            for (var i = cMin; i < cMax; i++)
+            for (var i = cMin; i < cMaxTriple; i++)
             {
+                if (i >= cMax && !(i > 2 && i <= word.Length && word[i - 1] == word[i - 2]))
+                {
+                    break;
+                }
+
                 words = oldWords;
                 var onlyCpdRule = words is not null;
 
@@ -469,7 +480,7 @@ public partial class WordList
 
                     do // simplified checkcompoundpattern loop
                     {
-                        if (opLimiter.HasBeenCanceled)
+                        if (opLimiter.QueryForCancellationSparingly())
                         {
                             goto resultNull;
                         }
@@ -490,11 +501,11 @@ public partial class WordList
                             oldIndex = i;
                             i += scpdPatternEntry.Pattern.Length;
                             oldLen = len;
-                            len += scpdPatternEntry.Pattern.Length + scpdPatternEntry.Pattern2.Length + scpdPatternEntry.Pattern3.Length;
+                            len += scpdPatternEntry.Pattern.Length + scpdPatternEntry.Pattern2.Length - scpdPatternEntry.Pattern3.Length;
 
-                            st.WriteChars(scpdPatternEntry.Pattern, oldIndex);
-                            st.WriteChars(scpdPatternEntry.Pattern2, i);
-                            st.WriteChars(word.Slice(oldIndex + scpdPatternEntry.Pattern3.Length), i + scpdPatternEntry.Pattern2.Length);
+                            st.ReplaceFrom(oldIndex, scpdPatternEntry.Pattern);
+                            st.ReplaceFrom(i, scpdPatternEntry.Pattern2);
+                            st.ReplaceFrom(i + scpdPatternEntry.Pattern2.Length, word.Slice(oldIndex + scpdPatternEntry.Pattern3.Length));
 
                             oldCMin = cMin;
                             oldCMax = cMax;
@@ -505,7 +516,7 @@ public partial class WordList
                             scpdPatternEntryCondition2 = scpdPatternEntry.Condition2;
                         }
 
-                        if (st.BufferLength < i)
+                        if (st.BufferLength <= i)
                         {
                             // abandon early on dubious pattern replacement outcome
                             goto resultNull;
@@ -546,11 +557,12 @@ public partial class WordList
 
                                             if (scpd > 0)
                                             {
-                                                // under these conditions we loop again, but the assumption above
-                                                // appears to be that cmin and cmax are the original values they
-                                                // had in the outside loop
+                                                // undo this pattern's rewrite and move to the next pattern, as the end of the loop does
+                                                i = oldIndex;
+                                                len = oldLen;
                                                 cMin = oldCMin;
                                                 cMax = oldCMax;
+                                                scpd++;
                                             }
                                         }
 
@@ -607,16 +619,12 @@ public partial class WordList
                             }
                         }
 
-                        var affixed = false;
-
                         if (rv is null)
                         {
                             if (onlyCpdRule)
                             {
                                 break;
                             }
-
-                            affixed = true;
 
                             if (Affix.CompoundFlag.HasValue)
                             {
@@ -724,7 +732,7 @@ public partial class WordList
                                         : (
                                             scpdPatternEntryCondition.HasValue
                                             &&
-                                            rv.DoesNotContainFlag(scpdPatternEntryCondition)
+                                            !PatternSet.JoinSideHasFlag(rv, scpdPatternEntryCondition, _prefix, _suffix)
                                         )
                                     )
                                 )
@@ -830,6 +838,11 @@ public partial class WordList
 
                             // NEXT WORD(S)
                             var rvFirst = rv;
+
+                            // the affixes that built the first word, so its continuation classes stay reachable once
+                            // the second word has overwritten them
+                            var rvFirstPrefix = _prefix;
+                            var rvFirstSuffix = _suffix;
                             var simplifiedTripple = false;
 
                             st[i] = ch;
@@ -849,6 +862,14 @@ public partial class WordList
                                     else if (i > 2 && i <= word.Length && word[i - 1] == word[i - 2])
                                     {
                                         simplifiedTripple = true;
+
+                                        // past cMax the surface split is too short, so only the form with the letter
+                                        // put back is tried
+                                        if (i >= cMax)
+                                        {
+                                            checkedSimplifiedTriple = true;
+                                            i--;
+                                        }
                                     }
                                 }
 
@@ -869,7 +890,7 @@ public partial class WordList
                                     }
                                     else
                                     {
-                                        switch (CompoundCheck_TrySecondRoot(rvFirst!, rv, word, i, len, tmpNumSyllable: numSyllable, tmpWordNum: wordNum, scpd: scpd, scpdPatternEntryCondition2, isSug))
+                                        switch (CompoundCheck_TrySecondRoot(rvFirst!, rvFirstPrefix, rvFirstSuffix, rv, word, i, len, tmpNumSyllable: numSyllable, tmpWordNum: wordNum, scpd: scpd, scpdPatternEntryCondition2, isSug, ref opLimiter))
                                         {
                                             case CompoundCheckOutcomes.Fail:
                                                 goto resultNull;
@@ -884,16 +905,20 @@ public partial class WordList
                                 // perhaps second word has prefix or/and suffix
                                 ClearSuffixAndFlag();
 
+                                // the affixes that built the second word
+                                PrefixEntry? rvSecondPrefix = null;
+                                SuffixEntry? rvSecondSuffix = null;
+
                                 if (i < word.Length)
                                 {
                                     rv = onlyCpdRule || Affix.CompoundFlag.IsZero
                                         ? null
-                                        : AffixCheck(word.Slice(i), Affix.CompoundFlag, CompoundOptions.End);
+                                        : AffixCheck(word.Slice(i), Affix.CompoundFlag, CompoundOptions.End, default, out rvSecondPrefix, out rvSecondSuffix);
 
                                     if (rv is null && Affix.CompoundEnd.HasValue && !onlyCpdRule)
                                     {
                                         ClearAffixes();
-                                        rv = AffixCheck(word.Slice(i), Affix.CompoundEnd, CompoundOptions.End);
+                                        rv = AffixCheck(word.Slice(i), Affix.CompoundEnd, CompoundOptions.End, default, out rvSecondPrefix, out rvSecondSuffix);
                                     }
 
                                     if (rv is null && Affix.CompoundRules.HasItems && words is not null)
@@ -937,13 +962,13 @@ public partial class WordList
                                             ? (
                                                 scpdPatternEntryCondition2.HasValue
                                                 &&
-                                                rv.DoesNotContainFlag(scpdPatternEntryCondition2)
+                                                !PatternSet.JoinSideHasFlag(rv, scpdPatternEntryCondition2, rvSecondPrefix, rvSecondSuffix)
                                             )
                                             // test CHECKCOMPOUNDPATTERN conditions (forbidden compounds)
                                             : (
                                                 Affix.CompoundPatterns.HasItems
                                                 &&
-                                                Affix.CompoundPatterns.Check(word, i, rvFirst!, rv, affixed)
+                                                Affix.CompoundPatterns.Check(word, i, rvFirst!, rvFirstPrefix, rvFirstSuffix, rv, rvSecondPrefix, rvSecondSuffix)
                                             )
                                         )
                                     )
@@ -957,7 +982,7 @@ public partial class WordList
                                     }
                                 }
 
-                                switch (CompoundCheck_TrySecondAffix(rvFirst!, rv, word, i, len, tmpWordNum: wordNum, tmpNumSyllable: numSyllable))
+                                switch (CompoundCheck_TrySecondAffix(rvFirst!, rv, word, i, len, tmpWordNum: wordNum, tmpNumSyllable: numSyllable, ref opLimiter))
                                 {
                                     case CompoundCheckOutcomes.Fail:
                                         goto resultNull;
@@ -985,13 +1010,13 @@ public partial class WordList
                                             ||
                                             i >= word.Length
                                             ||
-                                            (scpd != 0) == Affix.CompoundPatterns.Check(word, i, rvFirst!, rv, affixed)
+                                            (scpd != 0) == Affix.CompoundPatterns.Check(word, i, rvFirst!, rvFirstPrefix, rvFirstSuffix, rv, null, null)
                                         )
                                     )
                                     {
                                         // forbid compound word, if it is a non-compound word with typical
                                         // fault, or a dictionary word pair
-                                        switch (CompoundCheckDecideForbidFinal(word, len, i, st, rv))
+                                        switch (CompoundCheckDecideForbidFinal(word, len, i, st, rv, ref opLimiter))
                                         {
                                             case CompoundCheckOutcomes.Fail:
                                                 goto resultNull;
@@ -1016,8 +1041,8 @@ public partial class WordList
 
                         if (oldIndex != 0)
                         {
+                            // NOTE: oldIndex is kept so the text is restored after the loop
                             i = oldIndex;
-                            oldIndex = 0;
                             len = oldLen;
                             cMin = oldCMin;
                             cMax = oldCMax;
@@ -1071,7 +1096,7 @@ public partial class WordList
             }
         }
 
-        private CompoundCheckOutcomes CompoundCheck_TrySecondRoot(WordEntry rvFirst, WordEntry rv, ReadOnlySpan<char> word, int i, int len, int tmpNumSyllable, int tmpWordNum, int scpd, FlagValue scpdPatternEntryCondition2, bool isSug)
+        private CompoundCheckOutcomes CompoundCheck_TrySecondRoot(WordEntry rvFirst, PrefixEntry? rvFirstPrefix, SuffixEntry? rvFirstSuffix, WordEntry rv, ReadOnlySpan<char> word, int i, int len, int tmpNumSyllable, int tmpWordNum, int scpd, FlagValue scpdPatternEntryCondition2, bool isSug, ref OperationTimedLimiter opLimiter)
         {
             if (
                 Affix.IsHungarian
@@ -1139,20 +1164,20 @@ public partial class WordList
                         (
                             i < word.Length
                             &&
-                            !Affix.CompoundPatterns.Check(word, i, rvFirst, rv, false)
+                            !Affix.CompoundPatterns.Check(word, i, rvFirst, rvFirstPrefix, rvFirstSuffix, rv, null, null)
                         )
                     )
                 )
             )
             {
                 // forbid compound word, if it is a non compound word with typical fault
-                return CompoundReplacementOrWordPairCheck(word.Limit(len)) ? CompoundCheckOutcomes.Fail : CompoundCheckOutcomes.Permit;
+                return CompoundReplacementOrWordPairCheck(word.Limit(len), ref opLimiter) ? CompoundCheckOutcomes.Fail : CompoundCheckOutcomes.Permit;
             }
 
             return CompoundCheckOutcomes.Continue;
         }
 
-        private CompoundCheckOutcomes CompoundCheck_TrySecondAffix(WordEntry rvFirst, WordEntry? rv, ReadOnlySpan<char> word, int i, int len, int tmpWordNum, int tmpNumSyllable)
+        private CompoundCheckOutcomes CompoundCheck_TrySecondAffix(WordEntry rvFirst, WordEntry? rv, ReadOnlySpan<char> word, int i, int len, int tmpWordNum, int tmpNumSyllable, ref OperationTimedLimiter opLimiter)
         {
             if (Affix.IsHungarian)
             {
@@ -1192,7 +1217,7 @@ public partial class WordList
                 )
                 {
                     // forbid compound word, if it is a non compound word with typical fault
-                    return CompoundReplacementOrWordPairCheck(word.Limit(len)) ? CompoundCheckOutcomes.Fail : CompoundCheckOutcomes.Permit;
+                    return CompoundReplacementOrWordPairCheck(word.Limit(len), ref opLimiter) ? CompoundCheckOutcomes.Fail : CompoundCheckOutcomes.Permit;
                 }
             }
 
@@ -1225,6 +1250,7 @@ public partial class WordList
                 )
                 {
                     rv = null;
+                    ClearSuffix(); // the suffix is dropped with the word it built
                 }
             }
 
@@ -1328,7 +1354,9 @@ public partial class WordList
                 if (
                     searchEntryDetail.DoesNotContainFlag(Affix.NeedAffix)
                     &&
-                    searchEntryDetail.Flags.ContainsAny(Affix.CompoundFlag, scpdPatternEntryCondition, compoundPart)
+                    searchEntryDetail.Flags.ContainsAny(Affix.CompoundFlag, compoundPart)
+                    &&
+                    (scpdPatternEntryCondition.IsZero || searchEntryDetail.ContainsFlag(scpdPatternEntryCondition))
                 )
                 {
                     return searchEntryDetail.ToEntry(searchEntryWord);
@@ -1363,20 +1391,49 @@ public partial class WordList
         /// <summary>
         /// Check if word with affixes is correctly spelled.
         /// </summary>
-        private WordEntry? AffixCheck(ReadOnlySpan<char> word, FlagValue needFlag, CompoundOptions inCompound)
+        private WordEntry? AffixCheck(ReadOnlySpan<char> word, FlagValue needFlag, CompoundOptions inCompound) =>
+            AffixCheck(word, needFlag, inCompound, avoidFlag: default, out _, out _);
+
+        /// <summary>
+        /// Check if word with affixes is correctly spelled.
+        /// </summary>
+        /// <param name="word">The word to check.</param>
+        /// <param name="needFlag">A flag required on the stem or on its affix.</param>
+        /// <param name="inCompound">The position of the word in a compound word.</param>
+        /// <param name="avoidFlag">A stem with this flag is skipped and the search continues.</param>
+        /// <param name="foundPrefix">The prefix that built the word, kept because the affixes of the query may be cleared.</param>
+        /// <param name="foundSuffix">The suffix that built the word, kept because the affixes of the query may be cleared.</param>
+        private WordEntry? AffixCheck(
+            ReadOnlySpan<char> word,
+            FlagValue needFlag,
+            CompoundOptions inCompound,
+            FlagValue avoidFlag,
+            out PrefixEntry? foundPrefix,
+            out SuffixEntry? foundSuffix)
         {
+            foundPrefix = null;
+            foundSuffix = null;
+
             // check all prefixes (also crossed with suffixes if allowed)
-            var rv = PrefixCheck(word, inCompound, needFlag);
+            var rv = PrefixCheck(word, inCompound, needFlag, avoidFlag);
             if (rv is null)
             {
                 // if still not found check all suffixes
-                rv = SuffixCheck(word, AffixEntryOptions.None, null, default, needFlag, inCompound);
+                rv = SuffixCheck(word, AffixEntryOptions.None, null, default, needFlag, inCompound, avoidFlag);
 
                 if (Affix.ContClasses.HasItems)
                 {
+                    if (rv is not null)
+                    {
+                        foundPrefix = _prefix;
+                        foundSuffix = _suffix;
+                        ClearAffixes();
+                        return rv;
+                    }
+
                     ClearAffixes();
 
-                    rv ??=
+                    rv =
                         // if still not found check all two-level suffixes
                         SuffixCheckTwoSfx(word, AffixEntryOptions.None, null, needFlag)
                         ??
@@ -1385,13 +1442,19 @@ public partial class WordList
                 }
             }
 
+            if (rv is not null)
+            {
+                foundPrefix = _prefix;
+                foundSuffix = _suffix;
+            }
+
             return rv;
         }
 
         /// <summary>
         /// Check word for prefixes
         /// </summary>
-        public WordEntry? PrefixCheck(ReadOnlySpan<char> word, CompoundOptions inCompound, FlagValue needFlag)
+        public WordEntry? PrefixCheck(ReadOnlySpan<char> word, CompoundOptions inCompound, FlagValue needFlag, FlagValue avoidFlag = default)
         {
             ClearPrefix();
             ClearAllAppendAndExtra();
@@ -1416,7 +1479,7 @@ public partial class WordList
                 {
                     // check prefix
                     rv = CheckWordPrefix(pe, word, inCompound, needFlag);
-                    if (rv is not null)
+                    if (rv is not null && (avoidFlag.IsZero || rv.DoesNotContainFlag(avoidFlag)))
                     {
                         SetPrefix(pe);
                         return rv;
@@ -1436,7 +1499,7 @@ public partial class WordList
                 {
                     // check prefix
                     rv = CheckWordPrefix(pe, word, inCompound, needFlag);
-                    if (rv is not null)
+                    if (rv is not null && (avoidFlag.IsZero || rv.DoesNotContainFlag(avoidFlag)))
                     {
                         SetPrefix(pe);
                         return rv;
@@ -1528,7 +1591,7 @@ public partial class WordList
             return null;
         }
 
-        public WordEntry? SuffixCheck(ReadOnlySpan<char> word, AffixEntryOptions sfxOpts, PrefixEntry? pfx, FlagValue cclass, FlagValue needFlag, CompoundOptions inCompound)
+        public WordEntry? SuffixCheck(ReadOnlySpan<char> word, AffixEntryOptions sfxOpts, PrefixEntry? pfx, FlagValue cclass, FlagValue needFlag, CompoundOptions inCompound, FlagValue avoidFlag = default)
         {
             if (inCompound == CompoundOptions.Begin && Affix.CompoundPermitFlag.IsZero)
             {
@@ -1585,7 +1648,7 @@ public partial class WordList
                 )
                 {
                     rv = CheckWordSuffix(se, word, sfxOpts, pfx, cclass, needFlag, checkWordCclassFlag);
-                    if (rv is not null)
+                    if (rv is not null && (avoidFlag.IsZero || rv.DoesNotContainFlag(avoidFlag)))
                     {
                         SetSuffix(se);
                         return rv;
@@ -1644,7 +1707,7 @@ public partial class WordList
                 )
                 {
                     rv = CheckWordSuffix(sptr, word, sfxOpts, pfx, cclass, needFlag, checkWordCclassFlag);
-                    if (rv is not null)
+                    if (rv is not null && (avoidFlag.IsZero || rv.DoesNotContainFlag(avoidFlag)))
                     {
                         SetSuffix(sptr);
                         SetSuffixFlag(sptr.AFlag);
@@ -1874,10 +1937,10 @@ public partial class WordList
             return GetSyllable(word);
         }
 
-        private bool CompoundReplacementOrWordPairCheck(ReadOnlySpan<char> word)
+        private bool CompoundReplacementOrWordPairCheck(ReadOnlySpan<char> word, ref OperationTimedLimiter opLimiter)
         {
-            return (Affix.CheckCompoundRep && CompoundReplacementCheck(word))
-                || CompoundWordPairCheck(word);
+            return (Affix.CheckCompoundRep && CompoundReplacementCheck(word, ref opLimiter))
+                || CompoundWordPairCheck(word, ref opLimiter);
         }
 
         /// <summary>
@@ -1886,13 +1949,18 @@ public partial class WordList
         /// <seealso cref="AffixConfig.CheckCompoundRep"/>
         /// <seealso cref="AffixConfig.Replacements"/>
         /// <seealso cref="AllReplacements"/>
-        private bool CompoundReplacementCheck(ReadOnlySpan<char> word)
+        private bool CompoundReplacementCheck(ReadOnlySpan<char> word, ref OperationTimedLimiter opLimiter)
         {
             if (word.Length >= 2)
             {
                 // use only available mid patterns
                 foreach (var replacementEntry in WordList._allReplacements.RawArray)
                 {
+                    if (opLimiter.QueryForCancellationSparingly())
+                    {
+                        return false;
+                    }
+
                     if (replacementEntry.Med is { Length: > 0 })
                     {
                         // search every occurence of the pattern in the word
@@ -1913,7 +1981,7 @@ public partial class WordList
             return false;
         }
 
-        private bool CompoundWordPairCheck(ReadOnlySpan<char> wordSlice)
+        private bool CompoundWordPairCheck(ReadOnlySpan<char> wordSlice, ref OperationTimedLimiter opLimiter)
         {
             var ok = false;
 
@@ -1925,6 +1993,11 @@ public partial class WordList
 
                 for (var i = 1; i < wordSlice.Length; i++)
                 {
+                    if (opLimiter.QueryForCancellationSparingly())
+                    {
+                        break;
+                    }
+
                     candidate[i] = ' ';
                     wordSlice.Slice(i).CopyTo(candidate.Slice(i + 1));
                     if (CandidateCheck(candidate))
@@ -1942,33 +2015,38 @@ public partial class WordList
             return ok;
         }
 
-        private CompoundCheckOutcomes CompoundCheckDecideForbidFinal(ReadOnlySpan<char> word, int len, int i, SimulatedCString st, WordEntry rv)
+        private CompoundCheckOutcomes CompoundCheckDecideForbidFinal(ReadOnlySpan<char> word, int len, int i, SimulatedCString st, WordEntry rv, ref OperationTimedLimiter opLimiter)
         {
             // forbid compound word, if it is a non-compound word with typical
             // fault, or a dictionary word pair
 
             var wordLenPrefix = word.Limit(len);
-            if (CompoundWordPairCheck(wordLenPrefix))
+            if (CompoundWordPairCheck(wordLenPrefix, ref opLimiter))
             {
                 return CompoundCheckOutcomes.Fail;
             }
 
             if (Affix.CheckCompoundRep || Affix.ForbiddenWord.HasValue)
             {
-                if (Affix.CheckCompoundRep && CompoundReplacementCheck(wordLenPrefix))
+                if (Affix.CheckCompoundRep && CompoundReplacementCheck(wordLenPrefix, ref opLimiter))
                 {
                     return CompoundCheckOutcomes.Fail;
                 }
 
                 // check first part
-                if (word.Length > i && word.Slice(i).StartsWith(rv.Word.AsSpan()))
+                if (word.Length > i && i + rv.Word.Length <= st.BufferLength && word.Slice(i).StartsWith(rv.Word.AsSpan()))
                 {
                     var exchangeIndex = rv.Word.Length + i;
-                    var characterBackup = st.ExchangeWithNull(exchangeIndex);
+                    var needsTerminator = exchangeIndex < st.BufferLength;
+                    var characterBackup = needsTerminator ? st.ExchangeWithNull(exchangeIndex) : '\0';
 
-                    if (CompoundReplacementOrWordPairCheck(st.TerminatedSpan))
+                    if (CompoundReplacementOrWordPairCheck(st.TerminatedSpan, ref opLimiter))
                     {
-                        st[exchangeIndex] = characterBackup;
+                        if (needsTerminator)
+                        {
+                            st[exchangeIndex] = characterBackup;
+                        }
+
                         return CompoundCheckOutcomes.ContinueNextIteration;
                     }
 
@@ -1977,7 +2055,10 @@ public partial class WordList
                         return CompoundCheckOutcomes.Fail;
                     }
 
-                    st[exchangeIndex] = characterBackup;
+                    if (needsTerminator)
+                    {
+                        st[exchangeIndex] = characterBackup;
+                    }
                 }
             }
 
@@ -2033,6 +2114,8 @@ public partial class WordList
                 {
                     if (
                         !affix.ContainsContClass(Affix.NeedAffix) // forbid single prefixes with needaffix flag
+                        &&
+                        !affix.ContainsContClass(Affix.Circumfix) // a circumfix prefix needs a matching circumfix suffix, so it cannot stand on its own
                         &&
                         TryLookupDetails(tmpword, out var tmpwordString, out var details)
                     )

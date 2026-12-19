@@ -130,6 +130,19 @@ public class HunspellTests
             checkResult.ShouldBeFalse();
         }
 
+        [Theory]
+        [InlineData("fooBaz", true)]
+        [InlineData("FooBaz", true)]
+        [InlineData("foobaz", false)]
+        public void force_uppercase_accepts_any_original_capital(string word, bool expected)
+        {
+            using var affixStream = new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes("SET UTF-8\nFORCEUCASE A\nCOMPOUNDFLAG C\n"));
+            using var dictionaryStream = new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes("2\nfoo/C\nBaz/CA\nbaz/CA\n"));
+            var wordList = WordList.CreateFromStreams(dictionaryStream, affixStream);
+
+            wordList.Check(word, TestCancellation).ShouldBe(expected);
+        }
+
         /// <remarks>
         /// Removed from tests in origin but I wanted to keep it around:
         /// https://github.com/hunspell/hunspell/commit/8d2f85556e7d6712277547cdeea0e424e80527c4 .
@@ -241,6 +254,37 @@ public class HunspellTests
             }
         }
 
+        /// <remarks>
+        /// The expected values are from the upstream opentaal_keepcase.sug, as changed by the fixes of
+        /// https://github.com/hunspell/hunspell/issues/712 and https://github.com/hunspell/hunspell/issues/175 .
+        /// </remarks>
+        [Theory]
+        [InlineData("TV-word", new[] { "tv-word", "Word" })]
+        [InlineData("Tv-word", new[] { "Word" })]
+        [InlineData("word-TV", new[] { "word -tv", "word-tv", "word" })]
+        [InlineData("word-Tv", new[] { "word -tv", "word-tv", "word" })]
+        [InlineData("wordword-TV", new[] { "wordword-tv" })]
+        [InlineData("TV-word-TV", new[] { "tv-word-tv" })]
+        [InlineData("Nato-word", new[] { "NATO-" })]
+        [InlineData("word-nato", new[] { "-NATO" })]
+        public async Task suggestions_rejected_by_keepcase_are_removed(string word, string[] expectedSuggestions)
+        {
+            var dictionary = await DictionaryLoader.GetDictionaryAsync("files/opentaal_keepcase.dic", TestCancellation);
+
+            var actual = dictionary.Suggest(
+                word,
+                new QueryOptions()
+                {
+                    TimeLimitSuggestStep = TimeSpan.FromSeconds(20),
+                    TimeLimitCompoundSuggest = TimeSpan.FromSeconds(20),
+                    TimeLimitCompoundCheck = TimeSpan.FromSeconds(20),
+                    TimeLimitSuggestGlobal = TimeSpan.FromSeconds(20)
+                },
+                TestCancellation);
+
+            actual.ShouldBe(expectedSuggestions);
+        }
+
         [Theory, ClassData(typeof(TestTheories.SuggestionData))]
         public async Task can_find_correct_best_suggestion(string name, string given, string[] expected)
         {
@@ -262,6 +306,11 @@ public class HunspellTests
                     TimeLimitCompoundCheck = TimeSpan.FromSeconds(20),
                     TimeLimitSuggestGlobal = TimeSpan.FromSeconds(20)
                 };
+            }
+            else if (dictionaryFilePath.EndsWith("timelimit.dic"))
+            {
+                // These expect that the default time limits stop the search before it finds anything
+                options = new();
             }
             else
             {

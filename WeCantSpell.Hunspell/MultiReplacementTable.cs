@@ -64,12 +64,10 @@ public sealed class MultiReplacementTable : IReadOnlyDictionary<string, MultiRep
 
             for (var i = 0; i < text.Length; i++)
             {
-                if (
-                    FindLargestMatchingConversion(text.AsSpan(i)) is { } replacementEntry
-                    && replacementEntry.ExtractReplacementText(text.Length - i, i == 0) is { Length: > 0 } replacementText)
+                if (TryFindLargestApplicableConversion(text.AsSpan(i), i == 0, out var patternLength, out var replacementText))
                 {
                     convertedBuilder.Append(replacementText);
-                    i += replacementEntry.Pattern.Length - 1;
+                    i += patternLength - 1;
                     appliedConversion = true;
                 }
                 else
@@ -102,17 +100,11 @@ public sealed class MultiReplacementTable : IReadOnlyDictionary<string, MultiRep
 
             for (var i = 0; i < text.Length; i++)
             {
-                if (
-                    FindLargestMatchingConversion(text.Slice(i)) is { } replacementEntry
-                    && replacementEntry.ExtractReplacementText(text.Length - i, i == 0) is { Length: > 0 } replacementText)
+                if (TryFindLargestApplicableConversion(text.Slice(i), i == 0, out var patternLength, out var replacementText))
                 {
                     convertedBuilder.Append(replacementText);
 
-                    if (replacementEntry.Pattern.Length > 1)
-                    {
-                        i += replacementEntry.Pattern.Length - 1;
-                    }
-
+                    i += patternLength - 1;
                     appliedConversion = true;
                 }
                 else
@@ -151,21 +143,26 @@ public sealed class MultiReplacementTable : IReadOnlyDictionary<string, MultiRep
     }
 
     /// <summary>
-    /// Finds a conversion matching the longest version of the given <paramref name="text"/> from the left.
+    /// Finds the longest conversion matching the given <paramref name="text"/> from the left that has a replacement to apply.
     /// </summary>
-    /// <param name="text">The text to find a matching input conversion for.</param>
-    /// <returns>The best matching input conversion.</returns>
-    /// <seealso cref="MultiReplacementEntry"/>
-    internal MultiReplacementEntry? FindLargestMatchingConversion(ReadOnlySpan<char> text)
+    /// <remarks>
+    /// The longest match may have nothing to apply, for example an end-anchored pattern that is not at the end of the word,
+    /// so shorter patterns are tried too.
+    /// </remarks>
+    private bool TryFindLargestApplicableConversion(ReadOnlySpan<char> text, bool atStart, out int patternLength, out string replacementText)
     {
-        for (var searchLength = text.Length; searchLength > 0; searchLength--)
+        for (patternLength = text.Length; patternLength > 0; patternLength--)
         {
-            if (_replacements.TryGetValue(text.Slice(0, searchLength), out var entry))
+            if (
+                _replacements.TryGetValue(text.Slice(0, patternLength), out var entry)
+                && entry.ExtractReplacementText(text.Length, atStart) is { Length: > 0 } value)
             {
-                return entry;
+                replacementText = value;
+                return true;
             }
         }
 
-        return null;
+        replacementText = string.Empty;
+        return false;
     }
 }
