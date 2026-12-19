@@ -30,6 +30,29 @@ public partial class WordListTests
             actual.ShouldNotContain(word);
         }
 
+        /// <remarks>
+        /// See https://bugs.documentfoundation.org/show_bug.cgi?id=125600 .
+        /// </remarks>
+        [Fact]
+        public void does_not_capitalize_a_suggestion_back_to_the_given_word()
+        {
+            var wordList = CreateFromText("SET UTF-8\n", "1\nkHz\n");
+
+            wordList.Check("KHz", TestCancellation).ShouldBeTrue("a stem with an inner capital can start a sentence");
+
+            wordList = CreateFromText("SET UTF-8\nKEEPCASE K\n", "1\nkHz/K\n");
+
+            wordList.Check("KHz", TestCancellation).ShouldBeFalse();
+            wordList.Suggest("KHz", TestCancellation).ShouldBe(["kHz"]);
+        }
+
+        private static WordList CreateFromText(string affixText, string dictionaryText)
+        {
+            using var affixStream = new MemoryStream(Encoding.UTF8.GetBytes(affixText));
+            using var dictionaryStream = new MemoryStream(Encoding.UTF8.GetBytes(dictionaryText));
+            return WordList.CreateFromStreams(dictionaryStream, affixStream);
+        }
+
         [Fact]
         public void can_ngram_suggest_when_all_word_detail_not_restricted()
         {

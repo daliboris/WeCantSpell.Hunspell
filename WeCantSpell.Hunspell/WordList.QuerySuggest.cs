@@ -514,7 +514,11 @@ public partial class WordList
             {
                 for (var j = 0; j < slst.Count; j++)
                 {
-                    slst[j] = StringEx.MakeInitCap(slst[j], textInfo);
+                    var capitalized = StringEx.MakeInitCap(slst[j], textInfo);
+                    if (!word.SequenceEqual(capitalized.AsSpan())) // capitalizing would just reproduce the misspelled word
+                    {
+                        slst[j] = capitalized;
+                    }
                 }
             }
 
@@ -567,7 +571,20 @@ public partial class WordList
             slst.RemoveDuplicates(Affix.StringComparer);
 
             // output conversion
-            Affix.OutputConversions.ConvertAll(slst);
+            if (Affix.OutputConversions.HasReplacements)
+            {
+                Affix.OutputConversions.ConvertAll(slst);
+
+                // OCONV can map a generated form back to the input word (e.g. "románórum" -> "romanórum" when
+                // the user typed "romanórum"), leaving the misspelled word as its own suggestion.
+                for (var j = slst.Count - 1; j >= 0; j--)
+                {
+                    if (word.SequenceEqual(slst[j].AsSpan()))
+                    {
+                        slst.RemoveAt(j);
+                    }
+                }
+            }
 
             return slst;
         }

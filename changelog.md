@@ -17,6 +17,8 @@ All notable changes to this project will be documented in this file.
   - `CHECKCOMPOUNDPATTERN` flags are found on the affixes of compound parts too ([hunspell #1143](https://github.com/hunspell/hunspell/issues/1143))
   - The replacements of `CHECKCOMPOUNDPATTERN` no longer damage the following splits of a compound word
   - `SIMPLIFIEDTRIPLE` applies to a short last part of a compound word too ([hunspell #151](https://github.com/hunspell/hunspell/issues/151))
+- Suggestions
+  - A suggestion converted by `OCONV` or capitalized back to the given word is removed or kept in its correct case ([hunspell #1002](https://github.com/hunspell/hunspell/issues/1002)), [tdf#125600](https://bugs.documentfoundation.org/show_bug.cgi?id=125600)
 
 ## 7.0.1 - 2025-11
 
