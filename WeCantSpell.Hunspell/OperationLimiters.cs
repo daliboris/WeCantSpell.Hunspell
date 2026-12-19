@@ -11,11 +11,18 @@ internal struct OperationTimedLimiter
     {
         _timer = new ExpirationTimer(timeLimit);
         _cancellationToken = cancellationToken;
+        _sparingQueryCount = 0;
         _hasTriggeredCancellation = false;
     }
 
+    /// <summary>
+    /// The number of calls to <see cref="QueryForCancellationSparingly"/> per one query made against the clock.
+    /// </summary>
+    private const uint SparingQueryPeriod = 16;
+
     private readonly ExpirationTimer _timer;
     private readonly CancellationToken _cancellationToken;
+    private uint _sparingQueryCount;
     private bool _hasTriggeredCancellation;
 
     public readonly bool HasBeenCanceled => _hasTriggeredCancellation || _cancellationToken.IsCancellationRequested;
@@ -32,6 +39,14 @@ internal struct OperationTimedLimiter
 
         return _hasTriggeredCancellation;
     }
+
+    /// <summary>
+    /// Queries for cancellation in a tight loop of cheap operations, where a query against the clock each time would be too slow.
+    /// </summary>
+    public bool QueryForCancellationSparingly() =>
+        unchecked(++_sparingQueryCount) % SparingQueryPeriod == 0
+            ? QueryForCancellation()
+            : HasBeenCanceled;
 }
 
 struct OperationTimedCountLimiter

@@ -76,7 +76,7 @@ public sealed class QueryOptions
     public TimeSpan TimeLimitSuggestStep { get; set; } = TimeSpan.FromMilliseconds(1000 / 20);
 
     /// <summary>
-    /// The time limit for each compound suggestion iteration.
+    /// The time limit for generating the suggestions of one form of a word, including its compound suggestion iterations.
     /// </summary>
     /// <remarks>
     /// The default value is sourced from the TIMELIMIT_SUGGESTION variable in origin.

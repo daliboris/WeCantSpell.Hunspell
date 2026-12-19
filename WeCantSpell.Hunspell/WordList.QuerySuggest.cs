@@ -475,6 +475,11 @@ public partial class WordList
                     {
                         var nlst = SuggestNested(chunk);
 
+                        if (opLimiter.QueryForCancellation())
+                        {
+                            goto result;
+                        }
+
                         foreach (var j in nlst)
                         {
                             wspace = last
@@ -648,8 +653,9 @@ public partial class WordList
 
         private ref struct SuggestState
         {
-            public SuggestState(string word, List<string> slst)
+            public SuggestState(string word, List<string> slst, OperationTimedLimiter opLimiter)
             {
+                OpLimiter = opLimiter;
                 SuggestionList = slst;
                 _rawCandidateBuffer = ArrayPool<char>.Shared.Rent(word.Length + 2);
                 Word = word.AsSpan();
@@ -659,6 +665,10 @@ public partial class WordList
                 GoodSuggestion = false;
             }
 
+            /// <summary>
+            /// Limits the overall time spent on the suggestions of the word.
+            /// </summary>
+            public OperationTimedLimiter OpLimiter;
             public List<string> SuggestionList;
             private char[] _rawCandidateBuffer;
             public ReadOnlySpan<char> Word;
@@ -720,13 +730,11 @@ public partial class WordList
             // - no ~good suggestion in the first loop
             // - not for testing compound words with 3 or more words (test_simplesug == false)
 
-            var state = new SuggestState(word, slst);
+            // the time limit is shared by the non-compound and compound cycles
+            var state = new SuggestState(word, slst, new OperationTimedLimiter(Options.TimeLimitCompoundSuggest, _query.CancellationToken));
 
             for (state.CpdSuggest = 0; state.CpdSuggest < 3 && !noCompoundTwoWords; state.CpdSuggest++)
             {
-                // initialize both in non-compound and compound cycles
-                var opLimiter = new OperationTimedLimiter(Options.TimeLimitCompoundSuggest, _query.CancellationToken);
-
                 // limit compound suggestion
                 if (state.CpdSuggest > 0)
                 {
@@ -761,7 +769,7 @@ public partial class WordList
                     }
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // perhaps we made chose the wrong char from a related set
@@ -770,7 +778,7 @@ public partial class WordList
                     MapChars(word, ref state);
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // only suggest compound words when no other ~good suggestion
@@ -785,7 +793,7 @@ public partial class WordList
                     SwapChar(ref state);
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // did we swap the order of non adjacent chars by mistake
@@ -794,7 +802,7 @@ public partial class WordList
                     LongSwapChar(ref state);
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // did we just hit the wrong key in place of a good char (case and keyboard)
@@ -803,7 +811,7 @@ public partial class WordList
                     BadCharKey(ref state);
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // did we add a char that should not be there
@@ -812,7 +820,7 @@ public partial class WordList
                     ExtraChar(ref state);
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // did we forgot a char
@@ -821,7 +829,7 @@ public partial class WordList
                     ForgotChar(ref state);
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // did we move a char
@@ -830,7 +838,7 @@ public partial class WordList
                     MoveChar(ref state);
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // did we just hit the wrong key in place of a good char
@@ -839,7 +847,7 @@ public partial class WordList
                     BadChar(ref state);
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // did we double two characters
@@ -848,7 +856,7 @@ public partial class WordList
                     DoubleTwoChars(ref state);
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
                 if (_testSimpleSuggestion && slst.Any()) goto testSimpleSugExit;
 
                 // perhaps we forgot to hit space and two words ran together
@@ -865,7 +873,7 @@ public partial class WordList
                     }
                 }
 
-                if (opLimiter.QueryForCancellation()) goto timerExit;
+                if (state.OpLimiter.QueryForCancellation()) goto timerExit;
 
                 // testing returns after the first loop
                 if (_testSimpleSuggestion)
@@ -1124,6 +1132,13 @@ public partial class WordList
                 var loc = keyString.IndexOf(tmpc);
                 while (loc >= 0)
                 {
+                    // a long keyboard string can hold many neighbours for this character,
+                    // so give up once the overall time budget is spent
+                    if (state.OpLimiter.QueryForCancellation())
+                    {
+                        return;
+                    }
+
                     if (loc > 0 && keyString[loc - 1] != '|')
                     {
                         candidate[i] = keyString[loc - 1];
@@ -1278,7 +1293,7 @@ public partial class WordList
                             candidate = candidatePrefix + otherMapEntryValue;
                             MapRelated(word, ref candidate, wn + mapEntryValue.Length, ref state, ref timer, depth + 1);
 
-                            if (timer.HasBeenCanceled)
+                            if (timer.HasBeenCanceled || state.OpLimiter.QueryForCancellation())
                             {
                                 return;
                             }
@@ -1296,7 +1311,7 @@ public partial class WordList
 
         private bool TestSug(ReadOnlySpan<char> candidate, ref SuggestState state, ref OperationTimedCountLimiter timer)
         {
-            if (CanAcceptSuggestion(state.SuggestionList, candidate))
+            if (CanAcceptSuggestion(state.SuggestionList, candidate) && !state.OpLimiter.QueryForCancellation())
             {
                 var result = CheckWord(candidate, state.CpdSuggest, ref timer);
                 if (result != 0)
@@ -1317,7 +1332,7 @@ public partial class WordList
 
         private bool TestSug(string candidate, ref SuggestState state)
         {
-            if (CanAcceptSuggestion(state.SuggestionList, candidate))
+            if (CanAcceptSuggestion(state.SuggestionList, candidate) && !state.OpLimiter.QueryForCancellation())
             {
                 var result = CheckWord(candidate, state.CpdSuggest);
                 if (result != 0)
@@ -1338,7 +1353,7 @@ public partial class WordList
 
         private bool TestSug(ReadOnlySpan<char> candidate, ref SuggestState state)
         {
-            if (CanAcceptSuggestion(state.SuggestionList, candidate))
+            if (CanAcceptSuggestion(state.SuggestionList, candidate) && !state.OpLimiter.QueryForCancellation())
             {
                 var result = CheckWord(candidate, state.CpdSuggest);
                 if (result != 0)
@@ -1559,6 +1574,11 @@ public partial class WordList
                     r = word.IndexOf(replacement.Pattern, r + 1, StringComparison.Ordinal) // search for the next letter
                 )
                 {
+                    if (state.OpLimiter.QueryForCancellation())
+                    {
+                        return;
+                    }
+
                     var type = (r == 0) ? ReplacementValueType.Ini : ReplacementValueType.Med;
                     if ((replacement.Pattern.Length + r) == word.Length)
                     {
@@ -2383,6 +2403,11 @@ public partial class WordList
 
             for (var p = 1; p + 1 < candidate.BufferLength; p++)
             {
+                if (state.OpLimiter.QueryForCancellation())
+                {
+                    break;
+                }
+
                 candidate[p - 1] = candidate[p];
 
                 // Suggest only word pairs, if they are listed in the dictionary.

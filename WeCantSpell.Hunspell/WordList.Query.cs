@@ -438,12 +438,6 @@ public partial class WordList
 
         public WordEntry? CompoundCheck(ReadOnlySpan<char> word, int wordNum, int numSyllable, int maxwordnum, IncrementalWordList? words, IncrementalWordList rwords, bool huMovRule, bool isSug, SpellCheckResultType info, ref OperationTimedLimiter opLimiter)
         {
-            if (wordNum != 0)
-            {
-                // Reduce the number of clock checks by querying for cancellation once per method invocation
-                opLimiter.QueryForCancellation();
-            }
-
             WordEntry? rv;
             var oldWords = words;
             var len = word.Length;
@@ -486,7 +480,7 @@ public partial class WordList
 
                     do // simplified checkcompoundpattern loop
                     {
-                        if (opLimiter.HasBeenCanceled)
+                        if (opLimiter.QueryForCancellationSparingly())
                         {
                             goto resultNull;
                         }
@@ -896,7 +890,7 @@ public partial class WordList
                                     }
                                     else
                                     {
-                                        switch (CompoundCheck_TrySecondRoot(rvFirst!, rvFirstPrefix, rvFirstSuffix, rv, word, i, len, tmpNumSyllable: numSyllable, tmpWordNum: wordNum, scpd: scpd, scpdPatternEntryCondition2, isSug))
+                                        switch (CompoundCheck_TrySecondRoot(rvFirst!, rvFirstPrefix, rvFirstSuffix, rv, word, i, len, tmpNumSyllable: numSyllable, tmpWordNum: wordNum, scpd: scpd, scpdPatternEntryCondition2, isSug, ref opLimiter))
                                         {
                                             case CompoundCheckOutcomes.Fail:
                                                 goto resultNull;
@@ -988,7 +982,7 @@ public partial class WordList
                                     }
                                 }
 
-                                switch (CompoundCheck_TrySecondAffix(rvFirst!, rv, word, i, len, tmpWordNum: wordNum, tmpNumSyllable: numSyllable))
+                                switch (CompoundCheck_TrySecondAffix(rvFirst!, rv, word, i, len, tmpWordNum: wordNum, tmpNumSyllable: numSyllable, ref opLimiter))
                                 {
                                     case CompoundCheckOutcomes.Fail:
                                         goto resultNull;
@@ -1022,7 +1016,7 @@ public partial class WordList
                                     {
                                         // forbid compound word, if it is a non-compound word with typical
                                         // fault, or a dictionary word pair
-                                        switch (CompoundCheckDecideForbidFinal(word, len, i, st, rv))
+                                        switch (CompoundCheckDecideForbidFinal(word, len, i, st, rv, ref opLimiter))
                                         {
                                             case CompoundCheckOutcomes.Fail:
                                                 goto resultNull;
@@ -1102,7 +1096,7 @@ public partial class WordList
             }
         }
 
-        private CompoundCheckOutcomes CompoundCheck_TrySecondRoot(WordEntry rvFirst, PrefixEntry? rvFirstPrefix, SuffixEntry? rvFirstSuffix, WordEntry rv, ReadOnlySpan<char> word, int i, int len, int tmpNumSyllable, int tmpWordNum, int scpd, FlagValue scpdPatternEntryCondition2, bool isSug)
+        private CompoundCheckOutcomes CompoundCheck_TrySecondRoot(WordEntry rvFirst, PrefixEntry? rvFirstPrefix, SuffixEntry? rvFirstSuffix, WordEntry rv, ReadOnlySpan<char> word, int i, int len, int tmpNumSyllable, int tmpWordNum, int scpd, FlagValue scpdPatternEntryCondition2, bool isSug, ref OperationTimedLimiter opLimiter)
         {
             if (
                 Affix.IsHungarian
@@ -1177,13 +1171,13 @@ public partial class WordList
             )
             {
                 // forbid compound word, if it is a non compound word with typical fault
-                return CompoundReplacementOrWordPairCheck(word.Limit(len)) ? CompoundCheckOutcomes.Fail : CompoundCheckOutcomes.Permit;
+                return CompoundReplacementOrWordPairCheck(word.Limit(len), ref opLimiter) ? CompoundCheckOutcomes.Fail : CompoundCheckOutcomes.Permit;
             }
 
             return CompoundCheckOutcomes.Continue;
         }
 
-        private CompoundCheckOutcomes CompoundCheck_TrySecondAffix(WordEntry rvFirst, WordEntry? rv, ReadOnlySpan<char> word, int i, int len, int tmpWordNum, int tmpNumSyllable)
+        private CompoundCheckOutcomes CompoundCheck_TrySecondAffix(WordEntry rvFirst, WordEntry? rv, ReadOnlySpan<char> word, int i, int len, int tmpWordNum, int tmpNumSyllable, ref OperationTimedLimiter opLimiter)
         {
             if (Affix.IsHungarian)
             {
@@ -1223,7 +1217,7 @@ public partial class WordList
                 )
                 {
                     // forbid compound word, if it is a non compound word with typical fault
-                    return CompoundReplacementOrWordPairCheck(word.Limit(len)) ? CompoundCheckOutcomes.Fail : CompoundCheckOutcomes.Permit;
+                    return CompoundReplacementOrWordPairCheck(word.Limit(len), ref opLimiter) ? CompoundCheckOutcomes.Fail : CompoundCheckOutcomes.Permit;
                 }
             }
 
@@ -1943,10 +1937,10 @@ public partial class WordList
             return GetSyllable(word);
         }
 
-        private bool CompoundReplacementOrWordPairCheck(ReadOnlySpan<char> word)
+        private bool CompoundReplacementOrWordPairCheck(ReadOnlySpan<char> word, ref OperationTimedLimiter opLimiter)
         {
-            return (Affix.CheckCompoundRep && CompoundReplacementCheck(word))
-                || CompoundWordPairCheck(word);
+            return (Affix.CheckCompoundRep && CompoundReplacementCheck(word, ref opLimiter))
+                || CompoundWordPairCheck(word, ref opLimiter);
         }
 
         /// <summary>
@@ -1955,13 +1949,18 @@ public partial class WordList
         /// <seealso cref="AffixConfig.CheckCompoundRep"/>
         /// <seealso cref="AffixConfig.Replacements"/>
         /// <seealso cref="AllReplacements"/>
-        private bool CompoundReplacementCheck(ReadOnlySpan<char> word)
+        private bool CompoundReplacementCheck(ReadOnlySpan<char> word, ref OperationTimedLimiter opLimiter)
         {
             if (word.Length >= 2)
             {
                 // use only available mid patterns
                 foreach (var replacementEntry in WordList._allReplacements.RawArray)
                 {
+                    if (opLimiter.QueryForCancellationSparingly())
+                    {
+                        return false;
+                    }
+
                     if (replacementEntry.Med is { Length: > 0 })
                     {
                         // search every occurence of the pattern in the word
@@ -1982,7 +1981,7 @@ public partial class WordList
             return false;
         }
 
-        private bool CompoundWordPairCheck(ReadOnlySpan<char> wordSlice)
+        private bool CompoundWordPairCheck(ReadOnlySpan<char> wordSlice, ref OperationTimedLimiter opLimiter)
         {
             var ok = false;
 
@@ -1994,6 +1993,11 @@ public partial class WordList
 
                 for (var i = 1; i < wordSlice.Length; i++)
                 {
+                    if (opLimiter.QueryForCancellationSparingly())
+                    {
+                        break;
+                    }
+
                     candidate[i] = ' ';
                     wordSlice.Slice(i).CopyTo(candidate.Slice(i + 1));
                     if (CandidateCheck(candidate))
@@ -2011,20 +2015,20 @@ public partial class WordList
             return ok;
         }
 
-        private CompoundCheckOutcomes CompoundCheckDecideForbidFinal(ReadOnlySpan<char> word, int len, int i, SimulatedCString st, WordEntry rv)
+        private CompoundCheckOutcomes CompoundCheckDecideForbidFinal(ReadOnlySpan<char> word, int len, int i, SimulatedCString st, WordEntry rv, ref OperationTimedLimiter opLimiter)
         {
             // forbid compound word, if it is a non-compound word with typical
             // fault, or a dictionary word pair
 
             var wordLenPrefix = word.Limit(len);
-            if (CompoundWordPairCheck(wordLenPrefix))
+            if (CompoundWordPairCheck(wordLenPrefix, ref opLimiter))
             {
                 return CompoundCheckOutcomes.Fail;
             }
 
             if (Affix.CheckCompoundRep || Affix.ForbiddenWord.HasValue)
             {
-                if (Affix.CheckCompoundRep && CompoundReplacementCheck(wordLenPrefix))
+                if (Affix.CheckCompoundRep && CompoundReplacementCheck(wordLenPrefix, ref opLimiter))
                 {
                     return CompoundCheckOutcomes.Fail;
                 }
@@ -2036,7 +2040,7 @@ public partial class WordList
                     var needsTerminator = exchangeIndex < st.BufferLength;
                     var characterBackup = needsTerminator ? st.ExchangeWithNull(exchangeIndex) : '\0';
 
-                    if (CompoundReplacementOrWordPairCheck(st.TerminatedSpan))
+                    if (CompoundReplacementOrWordPairCheck(st.TerminatedSpan, ref opLimiter))
                     {
                         if (needsTerminator)
                         {
