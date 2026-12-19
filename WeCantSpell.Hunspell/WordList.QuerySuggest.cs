@@ -538,7 +538,7 @@ public partial class WordList
                 for (var j = 0; j < slst.Count; j++)
                 {
                     var sitem = slst[j];
-                    if (!sitem.Contains(' ') && !Check(sitem))
+                    if (!Check(sitem) && !CheckSpaceSeparatedParts(sitem))
                     {
                         var s = StringEx.MakeAllSmall(sitem, textInfo);
                         if (Check(s))
@@ -577,6 +577,37 @@ public partial class WordList
         private readonly bool Check(string word) => new QueryCheck(_query).Check(word);
 
         private readonly bool Check(ReadOnlySpan<char> word) => new QueryCheck(_query).Check(word);
+
+        /// <summary>
+        /// Checks each part of a suggestion that contains a space.
+        /// </summary>
+        /// <remarks>
+        /// A suggestion containing a space can be an "insert a space" split whose parts are each correct on their own,
+        /// so it is good when every part is correct even though the whole string is not.
+        /// </remarks>
+        /// <returns>True when there is a space and all the parts are correct.</returns>
+        private readonly bool CheckSpaceSeparatedParts(string suggestion)
+        {
+            var spaceIndex = suggestion.IndexOf(' ');
+            if (spaceIndex < 0)
+            {
+                return false;
+            }
+
+            var remaining = suggestion.AsSpan();
+            while (spaceIndex >= 0)
+            {
+                if (spaceIndex > 0 && !Check(remaining.Slice(0, spaceIndex)))
+                {
+                    return false;
+                }
+
+                remaining = remaining.Slice(spaceIndex + 1);
+                spaceIndex = remaining.IndexOf(' ');
+            }
+
+            return remaining.IsEmpty || Check(remaining);
+        }
 
         private readonly bool TryLookupFirstDetail(ReadOnlySpan<char> word, out WordEntryDetail wordEntryDetail) => WordList.TryGetFirstEntryDetailByRootWord(word, out wordEntryDetail);
 

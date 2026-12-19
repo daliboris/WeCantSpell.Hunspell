@@ -242,14 +242,14 @@ public class HunspellTests
         }
 
         /// <remarks>
-        /// The expected values are from the upstream opentaal_keepcase.sug, as changed by the fix of
-        /// https://github.com/hunspell/hunspell/issues/712 .
-        /// The file in the hunspell-origin submodule is older than that fix. When the submodule advances past it,
+        /// The expected values are from the upstream opentaal_keepcase.sug, as changed by the fixes of
+        /// https://github.com/hunspell/hunspell/issues/712 and https://github.com/hunspell/hunspell/issues/175 .
+        /// The file in the hunspell-origin submodule is older than those fixes. When the submodule advances past them,
         /// this can be replaced by removing the exclusion from <see cref="TestTheories.SuggestionData"/>.
         /// </remarks>
         [Theory]
-        [InlineData("TV-word", new[] { "tv-word", "Tv- word", "Word" })]
-        [InlineData("Tv-word", new[] { "Tv- word", "Word" })]
+        [InlineData("TV-word", new[] { "tv-word", "Word" })]
+        [InlineData("Tv-word", new[] { "Word" })]
         [InlineData("word-TV", new[] { "word -tv", "word-tv", "word" })]
         [InlineData("word-Tv", new[] { "word -tv", "word-tv", "word" })]
         [InlineData("wordword-TV", new[] { "wordword-tv" })]

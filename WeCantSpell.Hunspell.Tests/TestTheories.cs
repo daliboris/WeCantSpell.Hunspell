@@ -144,7 +144,7 @@ public static class TestTheories
             "onlyincompound",
             "opentaal_forbiddenword1",
             "opentaal_forbiddenword2",
-            "opentaal_keepcase", // the .sug file in hunspell-origin predates the fix of hunspell #712
+            "opentaal_keepcase", // the .sug file in hunspell-origin predates the fixes of hunspell #712 and #175
             "rep",
             "ngram_utf_fix",
             "utf8_nonbmp",
