@@ -62,9 +62,15 @@ public readonly struct PatternSet : IReadOnlyList<PatternEntry>
     /// <summary>
     /// Forbid compoundings when there are special patterns at word bound.
     /// </summary>
-#pragma warning disable IDE0060 // Remove unused parameter
-    internal bool Check(ReadOnlySpan<char> word, int pos, WordEntry r1, WordEntry r2, bool affixed)
-#pragma warning restore IDE0060 // Remove unused parameter
+    /// <param name="word">The compound word.</param>
+    /// <param name="pos">The position of the join.</param>
+    /// <param name="r1">The entry of the first word.</param>
+    /// <param name="p1">The prefix that built the first word, if any.</param>
+    /// <param name="s1">The suffix that built the first word, if any.</param>
+    /// <param name="r2">The entry of the second word.</param>
+    /// <param name="p2">The prefix that built the second word, if any.</param>
+    /// <param name="s2">The suffix that built the second word, if any.</param>
+    internal bool Check(ReadOnlySpan<char> word, int pos, WordEntry r1, PrefixEntry? p1, SuffixEntry? s1, WordEntry r2, PrefixEntry? p2, SuffixEntry? s2)
     {
         if (_patterns is { Length: > 0 })
         {
@@ -76,13 +82,13 @@ public readonly struct PatternSet : IReadOnlyList<PatternEntry>
                     (
                         patternEntry.Condition.IsZero
                         ||
-                        r1.ContainsFlag(patternEntry.Condition)
+                        JoinSideHasFlag(r1, patternEntry.Condition, p1, s1)
                     )
                     &&
                     (
                         patternEntry.Condition2.IsZero
                         ||
-                        r2.ContainsFlag(patternEntry.Condition2)
+                        JoinSideHasFlag(r2, patternEntry.Condition2, p2, s2)
                     )
                     &&
                     // zero length pattern => only TESTAFF
@@ -103,6 +109,17 @@ public readonly struct PatternSet : IReadOnlyList<PatternEntry>
 
         return false;
     }
+
+    /// <summary>
+    /// One side of a compound join carries a flag when the dictionary entry has it, or when a prefix or
+    /// suffix that built that side passes it on through its continuation classes.
+    /// </summary>
+    internal static bool JoinSideHasFlag(WordEntry entry, FlagValue condition, PrefixEntry? prefix, SuffixEntry? suffix) =>
+        entry.ContainsFlag(condition)
+        ||
+        (prefix is not null && prefix.ContainsContClass(condition))
+        ||
+        (suffix is not null && suffix.ContainsContClass(condition));
 
     private static bool PatternWordCheck(ReadOnlySpan<char> word, int pos, string other) =>
         other.Length <= pos

@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
   - A `CIRCUMFIX` prefix is refused without its suffix ([hunspell #1060](https://github.com/hunspell/hunspell/issues/1060))
   - A valid affixed form is found behind a stem that is only for upper case words ([hunspell #1045](https://github.com/hunspell/hunspell/issues/1045))
   - `ICONV` and `OCONV` try a shorter pattern when the longest one has nothing to apply ([hunspell #1126](https://github.com/hunspell/hunspell/issues/1126))
+  - `CHECKCOMPOUNDPATTERN` flags are found on the affixes of compound parts too ([hunspell #1143](https://github.com/hunspell/hunspell/issues/1143))
   - The replacements of `CHECKCOMPOUNDPATTERN` no longer damage the following splits of a compound word
   - `SIMPLIFIEDTRIPLE` applies to a short last part of a compound word too ([hunspell #151](https://github.com/hunspell/hunspell/issues/151))
 

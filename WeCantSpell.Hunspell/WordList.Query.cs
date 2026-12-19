@@ -625,16 +625,12 @@ public partial class WordList
                             }
                         }
 
-                        var affixed = false;
-
                         if (rv is null)
                         {
                             if (onlyCpdRule)
                             {
                                 break;
                             }
-
-                            affixed = true;
 
                             if (Affix.CompoundFlag.HasValue)
                             {
@@ -742,7 +738,7 @@ public partial class WordList
                                         : (
                                             scpdPatternEntryCondition.HasValue
                                             &&
-                                            rv.DoesNotContainFlag(scpdPatternEntryCondition)
+                                            !PatternSet.JoinSideHasFlag(rv, scpdPatternEntryCondition, _prefix, _suffix)
                                         )
                                     )
                                 )
@@ -848,6 +844,11 @@ public partial class WordList
 
                             // NEXT WORD(S)
                             var rvFirst = rv;
+
+                            // the affixes that built the first word, so its continuation classes stay reachable once
+                            // the second word has overwritten them
+                            var rvFirstPrefix = _prefix;
+                            var rvFirstSuffix = _suffix;
                             var simplifiedTripple = false;
 
                             st[i] = ch;
@@ -895,7 +896,7 @@ public partial class WordList
                                     }
                                     else
                                     {
-                                        switch (CompoundCheck_TrySecondRoot(rvFirst!, rv, word, i, len, tmpNumSyllable: numSyllable, tmpWordNum: wordNum, scpd: scpd, scpdPatternEntryCondition2, isSug))
+                                        switch (CompoundCheck_TrySecondRoot(rvFirst!, rvFirstPrefix, rvFirstSuffix, rv, word, i, len, tmpNumSyllable: numSyllable, tmpWordNum: wordNum, scpd: scpd, scpdPatternEntryCondition2, isSug))
                                         {
                                             case CompoundCheckOutcomes.Fail:
                                                 goto resultNull;
@@ -910,16 +911,20 @@ public partial class WordList
                                 // perhaps second word has prefix or/and suffix
                                 ClearSuffixAndFlag();
 
+                                // the affixes that built the second word
+                                PrefixEntry? rvSecondPrefix = null;
+                                SuffixEntry? rvSecondSuffix = null;
+
                                 if (i < word.Length)
                                 {
                                     rv = onlyCpdRule || Affix.CompoundFlag.IsZero
                                         ? null
-                                        : AffixCheck(word.Slice(i), Affix.CompoundFlag, CompoundOptions.End);
+                                        : AffixCheck(word.Slice(i), Affix.CompoundFlag, CompoundOptions.End, default, out rvSecondPrefix, out rvSecondSuffix);
 
                                     if (rv is null && Affix.CompoundEnd.HasValue && !onlyCpdRule)
                                     {
                                         ClearAffixes();
-                                        rv = AffixCheck(word.Slice(i), Affix.CompoundEnd, CompoundOptions.End);
+                                        rv = AffixCheck(word.Slice(i), Affix.CompoundEnd, CompoundOptions.End, default, out rvSecondPrefix, out rvSecondSuffix);
                                     }
 
                                     if (rv is null && Affix.CompoundRules.HasItems && words is not null)
@@ -963,13 +968,13 @@ public partial class WordList
                                             ? (
                                                 scpdPatternEntryCondition2.HasValue
                                                 &&
-                                                rv.DoesNotContainFlag(scpdPatternEntryCondition2)
+                                                !PatternSet.JoinSideHasFlag(rv, scpdPatternEntryCondition2, rvSecondPrefix, rvSecondSuffix)
                                             )
                                             // test CHECKCOMPOUNDPATTERN conditions (forbidden compounds)
                                             : (
                                                 Affix.CompoundPatterns.HasItems
                                                 &&
-                                                Affix.CompoundPatterns.Check(word, i, rvFirst!, rv, affixed)
+                                                Affix.CompoundPatterns.Check(word, i, rvFirst!, rvFirstPrefix, rvFirstSuffix, rv, rvSecondPrefix, rvSecondSuffix)
                                             )
                                         )
                                     )
@@ -1011,7 +1016,7 @@ public partial class WordList
                                             ||
                                             i >= word.Length
                                             ||
-                                            (scpd != 0) == Affix.CompoundPatterns.Check(word, i, rvFirst!, rv, affixed)
+                                            (scpd != 0) == Affix.CompoundPatterns.Check(word, i, rvFirst!, rvFirstPrefix, rvFirstSuffix, rv, null, null)
                                         )
                                     )
                                     {
@@ -1097,7 +1102,7 @@ public partial class WordList
             }
         }
 
-        private CompoundCheckOutcomes CompoundCheck_TrySecondRoot(WordEntry rvFirst, WordEntry rv, ReadOnlySpan<char> word, int i, int len, int tmpNumSyllable, int tmpWordNum, int scpd, FlagValue scpdPatternEntryCondition2, bool isSug)
+        private CompoundCheckOutcomes CompoundCheck_TrySecondRoot(WordEntry rvFirst, PrefixEntry? rvFirstPrefix, SuffixEntry? rvFirstSuffix, WordEntry rv, ReadOnlySpan<char> word, int i, int len, int tmpNumSyllable, int tmpWordNum, int scpd, FlagValue scpdPatternEntryCondition2, bool isSug)
         {
             if (
                 Affix.IsHungarian
@@ -1165,7 +1170,7 @@ public partial class WordList
                         (
                             i < word.Length
                             &&
-                            !Affix.CompoundPatterns.Check(word, i, rvFirst, rv, false)
+                            !Affix.CompoundPatterns.Check(word, i, rvFirst, rvFirstPrefix, rvFirstSuffix, rv, null, null)
                         )
                     )
                 )
@@ -1251,6 +1256,7 @@ public partial class WordList
                 )
                 {
                     rv = null;
+                    ClearSuffix(); // the suffix is dropped with the word it built
                 }
             }
 
@@ -1354,7 +1360,9 @@ public partial class WordList
                 if (
                     searchEntryDetail.DoesNotContainFlag(Affix.NeedAffix)
                     &&
-                    searchEntryDetail.Flags.ContainsAny(Affix.CompoundFlag, scpdPatternEntryCondition, compoundPart)
+                    searchEntryDetail.Flags.ContainsAny(Affix.CompoundFlag, compoundPart)
+                    &&
+                    (scpdPatternEntryCondition.IsZero || searchEntryDetail.ContainsFlag(scpdPatternEntryCondition))
                 )
                 {
                     return searchEntryDetail.ToEntry(searchEntryWord);
