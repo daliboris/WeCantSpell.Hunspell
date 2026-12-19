@@ -99,7 +99,7 @@ public partial class WordList
 
             CandidateStack.Push(ref _suggestCandidateStack, word);
 
-            var slst = SuggestInternal(word, scw, capType, abbv);
+            var slst = SuggestInternal(word, scw, capType, abbv, dashedPart: false);
 
             CandidateStack.Pop(ref _suggestCandidateStack);
 
@@ -110,7 +110,7 @@ public partial class WordList
             return [];
         }
 
-        public List<string> Suggest(ReadOnlySpan<char> word)
+        public List<string> Suggest(ReadOnlySpan<char> word, bool dashedPart = false)
         {
             if (_query.WordList.IsEmpty)
             {
@@ -155,7 +155,7 @@ public partial class WordList
 
             CandidateStack.Push(ref _suggestCandidateStack, scw);
 
-            var slst = SuggestInternal(word, scw, capType, abbv);
+            var slst = SuggestInternal(word, scw, capType, abbv, dashedPart);
 
             CandidateStack.Pop(ref _suggestCandidateStack);
 
@@ -166,7 +166,7 @@ public partial class WordList
             return [];
         }
 
-        private List<string> SuggestInternal(ReadOnlySpan<char> word, string scw, CapitalizationType capType, int abbv)
+        private List<string> SuggestInternal(ReadOnlySpan<char> word, string scw, CapitalizationType capType, int abbv, bool dashedPart)
         {
             var slst = new List<string>();
 
@@ -437,7 +437,7 @@ public partial class WordList
             // while "Afro-American" is missing from the dictionary.
             // TODO avoid possible overgeneration
             var dashPos = scw.IndexOf('-');
-            if (dashPos >= 0)
+            if (dashPos >= 0 && !dashedPart) // a part has a dash only if ICONV added one, and is not split again
             {
                 var noDashSug = true;
                 for (var j = 0; j < slst.Count; j++)
@@ -589,7 +589,7 @@ public partial class WordList
             return slst;
         }
 
-        private readonly List<string> SuggestNested(ReadOnlySpan<char> word) => new QuerySuggest(this).Suggest(word);
+        private readonly List<string> SuggestNested(ReadOnlySpan<char> word) => new QuerySuggest(this).Suggest(word, dashedPart: true);
 
         private readonly bool Check(string word) => new QueryCheck(_query).Check(word);
 
