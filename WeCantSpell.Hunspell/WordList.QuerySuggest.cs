@@ -531,7 +531,7 @@ public partial class WordList
             if (
                 (Affix.KeepCase.HasValue || Affix.ForbiddenWord.HasValue)
                 &&
-                (capType is (CapitalizationType.Init or CapitalizationType.All))
+                (capType is (CapitalizationType.Init or CapitalizationType.All or CapitalizationType.Huh or CapitalizationType.HuhInit))
             )
             {
                 var l = 0;

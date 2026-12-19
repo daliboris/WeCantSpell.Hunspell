@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Suggestions rejected by the dictionary are removed for words with mixed case too ([hunspell #712](https://github.com/hunspell/hunspell/issues/712))
 - A word is not suggested as its own correction by `MAP` or by a swap of non-adjacent letters ([hunspell #1058](https://github.com/hunspell/hunspell/issues/1058))
 
 ## 7.0.1 - 2025-11

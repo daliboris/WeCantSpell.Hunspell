@@ -241,6 +241,39 @@ public class HunspellTests
             }
         }
 
+        /// <remarks>
+        /// The expected values are from the upstream opentaal_keepcase.sug, as changed by the fix of
+        /// https://github.com/hunspell/hunspell/issues/712 .
+        /// The file in the hunspell-origin submodule is older than that fix. When the submodule advances past it,
+        /// this can be replaced by removing the exclusion from <see cref="TestTheories.SuggestionData"/>.
+        /// </remarks>
+        [Theory]
+        [InlineData("TV-word", new[] { "tv-word", "Tv- word", "Word" })]
+        [InlineData("Tv-word", new[] { "Tv- word", "Word" })]
+        [InlineData("word-TV", new[] { "word -tv", "word-tv", "word" })]
+        [InlineData("word-Tv", new[] { "word -tv", "word-tv", "word" })]
+        [InlineData("wordword-TV", new[] { "wordword-tv" })]
+        [InlineData("TV-word-TV", new[] { "tv-word-tv" })]
+        [InlineData("Nato-word", new[] { "NATO-" })]
+        [InlineData("word-nato", new[] { "-NATO" })]
+        public async Task suggestions_rejected_by_keepcase_are_removed(string word, string[] expectedSuggestions)
+        {
+            var dictionary = await DictionaryLoader.GetDictionaryAsync("files/opentaal_keepcase.dic", TestCancellation);
+
+            var actual = dictionary.Suggest(
+                word,
+                new QueryOptions()
+                {
+                    TimeLimitSuggestStep = TimeSpan.FromSeconds(20),
+                    TimeLimitCompoundSuggest = TimeSpan.FromSeconds(20),
+                    TimeLimitCompoundCheck = TimeSpan.FromSeconds(20),
+                    TimeLimitSuggestGlobal = TimeSpan.FromSeconds(20)
+                },
+                TestCancellation);
+
+            actual.ShouldBe(expectedSuggestions);
+        }
+
         [Theory, ClassData(typeof(TestTheories.SuggestionData))]
         public async Task can_find_correct_best_suggestion(string name, string given, string[] expected)
         {
