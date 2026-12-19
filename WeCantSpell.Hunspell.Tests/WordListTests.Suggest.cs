@@ -1,4 +1,7 @@
-﻿using Shouldly;
+﻿using System.IO;
+using System.Text;
+
+using Shouldly;
 
 using Xunit;
 
@@ -8,6 +11,25 @@ public partial class WordListTests
 {
     public class Suggest : WordListTests
     {
+        /// <remarks>
+        /// See https://github.com/hunspell/hunspell/issues/1058 .
+        /// </remarks>
+        [Theory]
+        [InlineData("SET UTF-8\nMAXNGRAMSUGS 0\nMAP 1\nMAP a\u00e1\n", "banana")] // MAP and swap of equal letters
+        [InlineData("SET UTF-8\nMAXNGRAMSUGS 0\nMAP 1\nMAP a\u00e1\n", "bard")] // only MAP
+        [InlineData("SET UTF-8\nMAXNGRAMSUGS 0\n", "banana")] // only swap of equal letters
+        public void does_not_suggest_the_given_word(string affixText, string word)
+        {
+            using var affixStream = new MemoryStream(Encoding.UTF8.GetBytes(affixText));
+            using var dictionaryStream = new MemoryStream(Encoding.UTF8.GetBytes("1\n" + word + "\n"));
+            var wordList = WordList.CreateFromStreams(dictionaryStream, affixStream);
+
+            wordList.Check(word, TestCancellation).ShouldBeTrue();
+            var actual = wordList.Suggest(word, TestCancellation);
+
+            actual.ShouldNotContain(word);
+        }
+
         [Fact]
         public void can_ngram_suggest_when_all_word_detail_not_restricted()
         {

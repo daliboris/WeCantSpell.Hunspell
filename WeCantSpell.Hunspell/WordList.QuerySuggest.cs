@@ -1092,13 +1092,16 @@ public partial class WordList
                     if (q < pLow || q > pHigh)
                     {
                         var oldq = candidate[q];
-                        candidate[p] = oldq;
-                        candidate[q] = oldp;
+                        if (oldq != oldp) // swapping equal chars would suggest the word itself
+                        {
+                            candidate[p] = oldq;
+                            candidate[q] = oldp;
 
-                        TestSug(candidate, ref state);
+                            TestSug(candidate, ref state);
 
-                        candidate[q] = oldq;
-                        candidate[p] = oldp;
+                            candidate[q] = oldq;
+                            candidate[p] = oldp;
+                        }
                     }
                 }
             }
@@ -1173,6 +1176,8 @@ public partial class WordList
             if (word.Length == wn)
             {
                 if (
+                    !candidate.Equals(word, StringComparison.Ordinal) // don't suggest the word itself
+                    &&
                     CanAcceptSuggestion(state.SuggestionList, candidate)
                     &&
                     CheckWord(candidate, state.CpdSuggest, ref timer) != 0

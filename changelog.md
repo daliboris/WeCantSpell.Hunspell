@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- A word is not suggested as its own correction by `MAP` or by a swap of non-adjacent letters ([hunspell #1058](https://github.com/hunspell/hunspell/issues/1058))
+
 ## 7.0.1 - 2025-11
 
 - Fix for suggest capitalization after early exit
