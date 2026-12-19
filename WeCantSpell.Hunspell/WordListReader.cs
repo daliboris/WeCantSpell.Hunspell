@@ -9,6 +9,11 @@ namespace WeCantSpell.Hunspell;
 
 public sealed class WordListReader
 {
+    /// <summary>
+    /// The limit of entries to allocate memory for before they are read, about twice the largest practical dictionary.
+    /// </summary>
+    private const int MaxPreallocatedEntries = 1_000_000;
+
     public static Task<WordList> ReadFileAsync(string dictionaryFilePath, CancellationToken cancellationToken = default)
     {
 #if HAS_THROWNULL
@@ -456,7 +461,8 @@ public sealed class WordListReader
 
         if (text.Length > 0 && IntEx.TryParseInvariant(text, out var expectedSize))
         {
-            Builder.InitializeEntriesByRoot(expectedSize);
+            // the size is only a hint from the file, so a ludicrous value must not allocate memory for entries that don't exist
+            Builder.InitializeEntriesByRoot(Math.Min(expectedSize, MaxPreallocatedEntries));
 
             return true;
         }

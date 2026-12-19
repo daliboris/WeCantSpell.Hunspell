@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - Limits
   - Adds `QueryOptions.TimeLimitCheckGlobal` to limit the checking of words that are split at break points
   - `MaxWordLen` applies to words after `ICONV` too
+  - The size stated in a `.dic` file no longer allocates too much memory ([hunspell #1116](https://github.com/hunspell/hunspell/issues/1116))
 
 ## 7.0.1 - 2025-11
 
