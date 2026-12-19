@@ -163,6 +163,7 @@ public sealed partial class WordList
     /// <returns><c>true</c> when a root is added, <c>false</c> otherwise.</returns>
     /// <remarks>
     /// Changes made to this dictionary instance will not be saved.
+    /// The <paramref name="word"/> undergoes the input conversion (ICONV) once, the same as a checked word.
     /// </remarks>
     public bool Add(string word)
     {
@@ -179,6 +180,7 @@ public sealed partial class WordList
     /// <returns><c>true</c> when a root is added, <c>false</c> otherwise.</returns>
     /// <remarks>
     /// Changes made to this dictionary instance will not be saved.
+    /// The <paramref name="word"/> undergoes the input conversion (ICONV) once, the same as a checked word.
     /// </remarks>
     public bool Add(string word, FlagSet flags, IEnumerable<string> morphs, WordEntryOptions options)
     {
@@ -195,6 +197,7 @@ public sealed partial class WordList
     /// <returns><c>true</c> when a root is added, <c>false</c> otherwise.</returns>
     /// <remarks>
     /// Changes made to this dictionary instance will not be saved.
+    /// The <paramref name="word"/> undergoes the input conversion (ICONV) once, the same as a checked word.
     /// </remarks>
     public bool Add(string word, FlagSet flags, MorphSet morphs, WordEntryOptions options)
     {
@@ -209,13 +212,36 @@ public sealed partial class WordList
     /// <returns><c>true</c> when a root is added, <c>false</c> otherwise.</returns>
     /// <remarks>
     /// Changes made to this dictionary instance will not be saved.
+    /// The <paramref name="word"/> undergoes the input conversion (ICONV) once, the same as a checked word.
     /// </remarks>
     public bool Add(string word, WordEntryDetail detail)
     {
-        return Add(_entriesByRoot, Affix, word, detail);
+        word = ApplyInputConversions(word);
+
+        if (!Add(_entriesByRoot, Affix, word, detail))
+        {
+            return false;
+        }
+
+        if (detail.DoesNotContainFlag(Affix.ForbiddenWord) && GetHiddenCapitalizedForm(word, detail.Flags) is { } capitalized)
+        {
+            // like the words of a dictionary file, a word with inner capitals is accepted in its all caps form too
+            if (!ContainsEntriesForRootWord(GetStoredForm(Affix, capitalized)))
+            {
+                Add(_entriesByRoot, Affix, capitalized, ToHiddenDetail(detail));
+            }
+        }
+
+        return true;
     }
 
-    private static bool Add(TextDictionary<WordEntryDetail[]> entries, AffixConfig affix, string word, WordEntryDetail detail)
+    private string ApplyInputConversions(string word) =>
+        Affix.InputConversions.TryConvert(word, out var converted) ? converted : word;
+
+    /// <summary>
+    /// Gets the form a word is stored under: without the ignored characters and reversed with complex prefixes.
+    /// </summary>
+    private static string GetStoredForm(AffixConfig affix, string word)
     {
         if (affix.IgnoredChars.HasItems)
         {
@@ -226,6 +252,28 @@ public sealed partial class WordList
         {
             word = word.GetReversed();
         }
+
+        return word;
+    }
+
+    /// <summary>
+    /// Gets the capitalized form that accepts the all caps form of a word, stored with <see cref="SpecialFlags.OnlyUpcaseFlag"/>.
+    /// </summary>
+    /// <returns>The capitalized form or <c>null</c> when the word does not have one.</returns>
+    private string? GetHiddenCapitalizedForm(string word, FlagSet flags) =>
+        StringEx.GetCapitalizationType(word, Affix.Culture.TextInfo) switch
+        {
+            CapitalizationType.Huh or CapitalizationType.HuhInit => StringEx.MakeTitleCase(word, Affix.Culture),
+            CapitalizationType.All when flags.HasItems => StringEx.MakeTitleCase(word, Affix.Culture),
+            _ => null
+        };
+
+    private static WordEntryDetail ToHiddenDetail(WordEntryDetail detail) =>
+        new(detail.Flags.Union(SpecialFlags.OnlyUpcaseFlag), detail.Morphs, detail.Options | WordEntryOptions.InitCap);
+
+    private static bool Add(TextDictionary<WordEntryDetail[]> entries, AffixConfig affix, string word, WordEntryDetail detail)
+    {
+        word = GetStoredForm(affix, word);
 
         ref var details = ref entries.GetOrAddValueRef(word)!;
         if (details is null)
@@ -251,22 +299,36 @@ public sealed partial class WordList
     /// </summary>
     /// <param name="word">The root to delete all entries for.</param>
     /// <returns>The count of entries removed.</returns>
+    /// <remarks>
+    /// The <paramref name="word"/> undergoes the input conversion (ICONV) once, the same as a checked word.
+    /// The hidden entries that accept the all caps form of the word are removed too, but they are not counted.
+    /// </remarks>
     public int Remove(string word)
     {
+        word = ApplyInputConversions(word);
+
+        if (_entriesByRoot.TryGetValue(GetStoredForm(Affix, word), out var details))
+        {
+            foreach (var detail in details)
+            {
+                RemoveHiddenCapitalizedForm(word, detail);
+            }
+        }
+
         return Remove(_entriesByRoot, Affix, word);
+    }
+
+    private void RemoveHiddenCapitalizedForm(string word, WordEntryDetail detail)
+    {
+        if (GetHiddenCapitalizedForm(word, detail.Flags) is { } capitalized)
+        {
+            Remove(_entriesByRoot, Affix, capitalized, ToHiddenDetail(detail));
+        }
     }
 
     private static int Remove(TextDictionary<WordEntryDetail[]> entries, AffixConfig affix, string word)
     {
-        if (affix.IgnoredChars.HasItems)
-        {
-            word = affix.IgnoredChars.RemoveChars(word);
-        }
-
-        if (affix.ComplexPrefixes)
-        {
-            word = word.GetReversed();
-        }
+        word = GetStoredForm(affix, word);
 
         if (entries.TryGetValue(word, out var details))
         {
@@ -286,6 +348,10 @@ public sealed partial class WordList
     /// <param name="morphs">The morphs to match on an entry.</param>
     /// <param name="options">The options to match on an entry.</param>
     /// <returns><c>true</c> when an entry is remove, otherwise <c>false</c>.</returns>
+    /// <remarks>
+    /// The <paramref name="word"/> undergoes the input conversion (ICONV) once, the same as a checked word.
+    /// The hidden entry that accepts the all caps form of the word is removed too.
+    /// </remarks>
     public bool Remove(string word, FlagSet flags, MorphSet morphs, WordEntryOptions options)
     {
         return Remove(word, new WordEntryDetail(flags, morphs, options));
@@ -297,22 +363,26 @@ public sealed partial class WordList
     /// <param name="word">The root word to delete a specific entry for.</param>
     /// <param name="detail">The detail to delete for a specific root.</param>
     /// <returns><c>true</c> when an entry is remove, otherwise <c>false</c>.</returns>
+    /// <remarks>
+    /// The <paramref name="word"/> undergoes the input conversion (ICONV) once, the same as a checked word.
+    /// The hidden entry that accepts the all caps form of the word is removed too.
+    /// </remarks>
     public bool Remove(string word, WordEntryDetail detail)
     {
-        return Remove(_entriesByRoot, Affix, word, detail);
+        word = ApplyInputConversions(word);
+
+        if (!Remove(_entriesByRoot, Affix, word, detail))
+        {
+            return false;
+        }
+
+        RemoveHiddenCapitalizedForm(word, detail);
+        return true;
     }
 
     private static bool Remove(TextDictionary<WordEntryDetail[]> entries, AffixConfig affix, string word, WordEntryDetail detail)
     {
-        if (affix.IgnoredChars.HasItems)
-        {
-            word = affix.IgnoredChars.RemoveChars(word);
-        }
-
-        if (affix.ComplexPrefixes)
-        {
-            word = word.GetReversed();
-        }
+        word = GetStoredForm(affix, word);
 
         if (entries.TryGetValue(word, out var details))
         {

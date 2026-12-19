@@ -1,4 +1,7 @@
-﻿using Shouldly;
+﻿using System.IO;
+using System.Text;
+
+using Shouldly;
 
 using Xunit;
 
@@ -76,6 +79,33 @@ public partial class WordListTests
             wordList.Remove("word", FlagSet.Create('A'), MorphSet.Empty, WordEntryOptions.None).ShouldBeTrue();
             wordList.Remove("word", FlagSet.Create('B'), MorphSet.Empty, WordEntryOptions.None).ShouldBeTrue();
 
+            wordList.RootCount.ShouldBe(0);
+        }
+
+        /// <remarks>
+        /// See https://github.com/hunspell/hunspell/issues/1174 .
+        /// </remarks>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void removing_dictionary_word_with_inner_capital_removes_its_all_caps_form(bool removeSpecificDetail)
+        {
+            using var affixStream = new MemoryStream(Encoding.UTF8.GetBytes("SET UTF-8\nSFX S Y 1\nSFX S 0 s .\n"));
+            using var dictionaryStream = new MemoryStream(Encoding.UTF8.GetBytes("1\nOpenOffice/S\n"));
+            var wordList = WordList.CreateFromStreams(dictionaryStream, affixStream);
+            wordList.Check("OPENOFFICES", TestCancellation).ShouldBeTrue();
+
+            if (removeSpecificDetail)
+            {
+                wordList.Remove("OpenOffice", wordList["OpenOffice"].ShouldHaveSingleItem()).ShouldBeTrue();
+            }
+            else
+            {
+                wordList.Remove("OpenOffice").ShouldBe(1);
+            }
+
+            wordList.Check("OPENOFFICE", TestCancellation).ShouldBeFalse();
+            wordList.Check("OPENOFFICES", TestCancellation).ShouldBeFalse();
             wordList.RootCount.ShouldBe(0);
         }
     }
