@@ -200,7 +200,15 @@ public partial class WordList
                 // check with affixes
 
                 // try stripping off affixes
-                he = AffixCheck(word, default, CompoundOptions.Not);
+                // For an initial-capital query, skip an all-uppercase-only stem and keep looking,
+                // so a valid mixed-case match behind it is found.
+                he = AffixCheck(
+                    word,
+                    default,
+                    CompoundOptions.Not,
+                    info.HasFlagEx(SpellCheckResultType.InitCap) ? SpecialFlags.OnlyUpcaseFlag : default,
+                    out _,
+                    out _);
 
                 // check compound restriction and onlyupcase
                 if (
@@ -1363,20 +1371,49 @@ public partial class WordList
         /// <summary>
         /// Check if word with affixes is correctly spelled.
         /// </summary>
-        private WordEntry? AffixCheck(ReadOnlySpan<char> word, FlagValue needFlag, CompoundOptions inCompound)
+        private WordEntry? AffixCheck(ReadOnlySpan<char> word, FlagValue needFlag, CompoundOptions inCompound) =>
+            AffixCheck(word, needFlag, inCompound, avoidFlag: default, out _, out _);
+
+        /// <summary>
+        /// Check if word with affixes is correctly spelled.
+        /// </summary>
+        /// <param name="word">The word to check.</param>
+        /// <param name="needFlag">A flag required on the stem or on its affix.</param>
+        /// <param name="inCompound">The position of the word in a compound word.</param>
+        /// <param name="avoidFlag">A stem with this flag is skipped and the search continues.</param>
+        /// <param name="foundPrefix">The prefix that built the word, kept because the affixes of the query may be cleared.</param>
+        /// <param name="foundSuffix">The suffix that built the word, kept because the affixes of the query may be cleared.</param>
+        private WordEntry? AffixCheck(
+            ReadOnlySpan<char> word,
+            FlagValue needFlag,
+            CompoundOptions inCompound,
+            FlagValue avoidFlag,
+            out PrefixEntry? foundPrefix,
+            out SuffixEntry? foundSuffix)
         {
+            foundPrefix = null;
+            foundSuffix = null;
+
             // check all prefixes (also crossed with suffixes if allowed)
-            var rv = PrefixCheck(word, inCompound, needFlag);
+            var rv = PrefixCheck(word, inCompound, needFlag, avoidFlag);
             if (rv is null)
             {
                 // if still not found check all suffixes
-                rv = SuffixCheck(word, AffixEntryOptions.None, null, default, needFlag, inCompound);
+                rv = SuffixCheck(word, AffixEntryOptions.None, null, default, needFlag, inCompound, avoidFlag);
 
                 if (Affix.ContClasses.HasItems)
                 {
+                    if (rv is not null)
+                    {
+                        foundPrefix = _prefix;
+                        foundSuffix = _suffix;
+                        ClearAffixes();
+                        return rv;
+                    }
+
                     ClearAffixes();
 
-                    rv ??=
+                    rv =
                         // if still not found check all two-level suffixes
                         SuffixCheckTwoSfx(word, AffixEntryOptions.None, null, needFlag)
                         ??
@@ -1385,13 +1422,19 @@ public partial class WordList
                 }
             }
 
+            if (rv is not null)
+            {
+                foundPrefix = _prefix;
+                foundSuffix = _suffix;
+            }
+
             return rv;
         }
 
         /// <summary>
         /// Check word for prefixes
         /// </summary>
-        public WordEntry? PrefixCheck(ReadOnlySpan<char> word, CompoundOptions inCompound, FlagValue needFlag)
+        public WordEntry? PrefixCheck(ReadOnlySpan<char> word, CompoundOptions inCompound, FlagValue needFlag, FlagValue avoidFlag = default)
         {
             ClearPrefix();
             ClearAllAppendAndExtra();
@@ -1416,7 +1459,7 @@ public partial class WordList
                 {
                     // check prefix
                     rv = CheckWordPrefix(pe, word, inCompound, needFlag);
-                    if (rv is not null)
+                    if (rv is not null && (avoidFlag.IsZero || rv.DoesNotContainFlag(avoidFlag)))
                     {
                         SetPrefix(pe);
                         return rv;
@@ -1436,7 +1479,7 @@ public partial class WordList
                 {
                     // check prefix
                     rv = CheckWordPrefix(pe, word, inCompound, needFlag);
-                    if (rv is not null)
+                    if (rv is not null && (avoidFlag.IsZero || rv.DoesNotContainFlag(avoidFlag)))
                     {
                         SetPrefix(pe);
                         return rv;
@@ -1528,7 +1571,7 @@ public partial class WordList
             return null;
         }
 
-        public WordEntry? SuffixCheck(ReadOnlySpan<char> word, AffixEntryOptions sfxOpts, PrefixEntry? pfx, FlagValue cclass, FlagValue needFlag, CompoundOptions inCompound)
+        public WordEntry? SuffixCheck(ReadOnlySpan<char> word, AffixEntryOptions sfxOpts, PrefixEntry? pfx, FlagValue cclass, FlagValue needFlag, CompoundOptions inCompound, FlagValue avoidFlag = default)
         {
             if (inCompound == CompoundOptions.Begin && Affix.CompoundPermitFlag.IsZero)
             {
@@ -1585,7 +1628,7 @@ public partial class WordList
                 )
                 {
                     rv = CheckWordSuffix(se, word, sfxOpts, pfx, cclass, needFlag, checkWordCclassFlag);
-                    if (rv is not null)
+                    if (rv is not null && (avoidFlag.IsZero || rv.DoesNotContainFlag(avoidFlag)))
                     {
                         SetSuffix(se);
                         return rv;
@@ -1644,7 +1687,7 @@ public partial class WordList
                 )
                 {
                     rv = CheckWordSuffix(sptr, word, sfxOpts, pfx, cclass, needFlag, checkWordCclassFlag);
-                    if (rv is not null)
+                    if (rv is not null && (avoidFlag.IsZero || rv.DoesNotContainFlag(avoidFlag)))
                     {
                         SetSuffix(sptr);
                         SetSuffixFlag(sptr.AFlag);
