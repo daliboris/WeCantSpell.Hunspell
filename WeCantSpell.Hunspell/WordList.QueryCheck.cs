@@ -152,16 +152,25 @@ public partial class WordList
                 case CapitalizationType.None:
                     rv = _query.CheckWord(scw, ref resultType, out root);
 
+                    if (rv is null && abbv)
+                    {
+                        rv = _query.CheckWord(scw + ".", ref resultType, out root);
+                    }
+
+                    if (rv is null && capType == CapitalizationType.HuhInit)
+                    {
+                        // A stem with an inner capital, capitalised at the start of a sentence
+                        // (uLinda written ULinda), is found by lowering only the first letter.
+                        rv = _query.CheckWord(StringEx.MakeInitSmall(scw, TextInfo), ref resultType, out root);
+                        if (rv is not null && IsKeepCase(rv))
+                        {
+                            rv = null;
+                        }
+                    }
+
                     if (rv is null)
                     {
-                        if (abbv)
-                        {
-                            rv = _query.CheckWord(scw + ".", ref resultType, out root);
-                        }
-                        else
-                        {
-                            goto handleRvNull;
-                        }
+                        goto handleRvNull;
                     }
 
                     break;
